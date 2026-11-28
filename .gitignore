@@ -1,0 +1,11 @@
+__pycache__/
+*.pyc
+.DS_Store
+Thumbs.db
+# kfab output when run on the template here
+templates/*/fab/
+# KiCad leftovers
+*-backups/
+*.lck
+fp-info-cache
+*.kicad_prl

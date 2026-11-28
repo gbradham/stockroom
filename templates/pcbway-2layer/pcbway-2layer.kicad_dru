@@ -1,0 +1,31 @@
+(version 1)
+
+# Custom DRC rules for PCBWay's standard 2-layer service.
+# The board-wide minimums are in Board Setup > Constraints (stored in the .kicad_pro).
+# These add checks that the constraints page can't express.
+
+(rule "PCBWay: min drill 0.3 mm on standard service"
+  (constraint hole_size (min 0.3mm)))
+
+(rule "PCBWay: plated slot min width 0.5 mm"
+  (condition "A.Type == 'Pad' && A.Hole_Size_X != A.Hole_Size_Y")
+  (constraint hole_size (min 0.5mm)))
+
+(rule "HighCurrent: wider clearance"
+  (condition "A.NetClass == 'HighCurrent'")
+  (constraint clearance (min 0.4mm)))
+
+(rule "HighCurrent: min track 1 mm"
+  (condition "A.NetClass == 'HighCurrent'")
+  (layer outer)
+  (constraint track_width (min 1.0mm)))
+
+# Mains (or any hazardous voltage) to everything else. 3 mm is a starting point,
+# not a certification: check creepage/clearance against your standard (e.g. IEC 62368-1).
+(rule "Mains: clearance to other nets"
+  (condition "A.NetClass == 'Mains' && B.NetClass != 'Mains'")
+  (constraint clearance (min 3.0mm)))
+
+(rule "Mains: keep away from the board edge"
+  (condition "A.NetClass == 'Mains'")
+  (constraint edge_clearance (min 2.0mm)))

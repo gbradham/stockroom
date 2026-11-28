@@ -1,0 +1,4 @@
+# Installed by setup/install.py into a private folder, using KiCad's own Python.
+# Pinned so every computer gets the same tools; bump these deliberately.
+kikit==1.8.1
+jsonschema>=4.1          # InteractiveHtmlBom's one dependency besides wx (see below)

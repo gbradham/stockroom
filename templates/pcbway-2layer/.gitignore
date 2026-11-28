@@ -1,0 +1,11 @@
+# KiCad
+*-backups/
+*.lck
+fp-info-cache
+*.kicad_prl
+_autosave-*
+\#auto_saved_files#
+*.bak
+*-bak
+# outputs made by kfab (commit them if you want them in history)
+fab/

@@ -1,0 +1,77 @@
+# Tests kicad-setup itself: unit tests, then the installer and kfab end to end on real KiCad installs.
+name: test
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+  schedule:
+    - cron: "17 6 * * 1"   # weekly, to catch a KiCad or package release that breaks something
+
+jobs:
+  unit:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python: ["3.9", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - run: python -m unittest discover -s tests -v
+
+  linux-kicad10:
+    runs-on: ubuntu-latest
+    container:
+      image: kicad/kicad:10.0
+      options: --user root
+    steps:
+      - uses: actions/checkout@v4
+      - name: pip for KiCad's Python
+        run: apt-get update -qq && apt-get install -y -qq python3-pip >/dev/null
+      - name: install.sh
+        run: KICAD_SETUP_NO_KICAD=1 sh install.sh
+      - name: plugin loader imports inside KiCad's Python
+        run: python3 -c "import sys, glob; sys.path[:0] = glob.glob('/root/.local/share/kicad/*/scripting/plugins'); import pcbnew, kicad_setup_plugins"
+      - name: kfab on the template (PCBWay)
+        run: ~/.local/bin/kfab templates/pcbway-2layer -o /tmp/fab
+      - name: kfab on the template (JLCPCB)
+        run: ~/.local/bin/kfab templates/pcbway-2layer --fab jlcpcb -o /tmp/fab-jlc
+      - name: outputs exist
+        run: |
+          for f in pcbway-2layer_gerbers.zip pcbway-2layer_bom.csv pcbway-2layer_pos.csv pcbway-2layer.step \
+                   pcbway-2layer_ibom.html reports/erc.json reports/drc.json; do
+            test -s "/tmp/fab/$f" || { echo "missing $f"; exit 1; }
+          done
+          head -1 /tmp/fab-jlc/pcbway-2layer_pos.csv | grep -q Designator
+      - name: trace-calc
+        run: ~/.local/bin/trace-calc 17A --oz 2 --rise 20 --length 60mm --vias
+      - name: uninstall
+        run: KICAD_SETUP_NO_KICAD=1 sh install.sh --uninstall
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: linux-kicad10-fab
+          path: /tmp/fab
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install KiCad
+        run: choco install kicad -y --no-progress
+      - name: install.ps1
+        shell: pwsh
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File install.ps1 -SkipKiCad
+      - name: kfab on the template
+        shell: pwsh
+        run: |
+          & "$env:LOCALAPPDATA\kicad-setup\bin\kfab.cmd" templates\pcbway-2layer -o "$env:RUNNER_TEMP\fab"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          foreach ($f in 'pcbway-2layer_gerbers.zip', 'pcbway-2layer_bom.csv', 'pcbway-2layer_ibom.html') {
+            if (-not (Test-Path "$env:RUNNER_TEMP\fab\$f")) { throw "missing $f" }
+          }
+      - name: trace-calc
+        shell: pwsh
+        run: '& "$env:LOCALAPPDATA\kicad-setup\bin\trace-calc.cmd" 3A'

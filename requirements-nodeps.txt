@@ -1,0 +1,3 @@
+# Installed with --no-deps: InteractiveHtmlBom lists wxpython as a dependency, which pip would try to
+# compile, but KiCad's Python already has wx. Its other dependency (jsonschema) is in requirements.txt.
+InteractiveHtmlBom==2.12.0

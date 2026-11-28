@@ -1,0 +1,48 @@
+# ERC, DRC (with schematic parity) and the fab files for every KiCad project in this repo, on every push.
+# The fab files (Gerbers zip, BOM, pick-and-place, PDFs, STEP, iBOM) are attached to the run as an artifact.
+# Uses kfab from https://github.com/gbradham/kicad-setup. Set KFAB_FAB to jlcpcb or generic to change the
+# board house.
+name: KiCad
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+env:
+  KFAB_FAB: pcbway
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    container:
+      image: kicad/kicad:10.0
+      options: --user root
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: gbradham/kicad-setup
+          path: .kicad-setup
+      - name: Interactive HTML BOM (optional)
+        run: |
+          (apt-get update -qq && apt-get install -y -qq python3-pip >/dev/null \
+            && python3 -m pip install -q --break-system-packages jsonschema \
+            && python3 -m pip install -q --break-system-packages --no-deps InteractiveHtmlBom==2.12.0) \
+            || echo "iBOM not installed; kfab will skip it"
+      - name: ERC, DRC and fab files
+        shell: bash
+        run: |
+          status=0
+          while IFS= read -r pro; do
+            echo "::group::$pro"
+            python3 .kicad-setup/tools/kfab.py "$pro" -o "fab/$(basename "$pro" .kicad_pro)" || status=1
+            echo "::endgroup::"
+          done < <(find . -name '*.kicad_pro' -not -path './.kicad-setup/*' -not -path '*/fab/*' | sort)
+          exit $status
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: fab
+          path: fab/
+          if-no-files-found: ignore

@@ -1,0 +1,13 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>PCBWay 2-layer</title></head>
+<body>
+<h2>PCBWay 2-layer</h2>
+<p>A starting project for PCBWay's standard 2-layer service.</p>
+<ul>
+<li>Constraints: 0.15 mm track and space, 0.3 mm drill, 0.6/0.3 mm vias, 0.3 mm copper to edge.</li>
+<li>Net classes: Default, Power (0.8 mm), HighCurrent (2 mm, 0.4 mm space), Mains (3 mm space).</li>
+<li>Custom DRC rules in the .kicad_dru file.</li>
+<li>A 100 x 80 mm outline to resize, a .gitignore, and a GitHub Actions check that runs ERC, DRC and builds the fab files on every push.</li>
+</ul>
+<p>Run <code>kfab</code> in the project folder to make the PCBWay order files.</p>
+</body></html>
