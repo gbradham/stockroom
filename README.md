@@ -22,6 +22,7 @@ curl -fsSL https://raw.githubusercontent.com/gbradham/kicad-setup/main/bootstrap
 These clone this repo into `~/kicad-setup` (`%USERPROFILE%\kicad-setup` on Windows) and run the installer.
 If KiCad is missing, the installer offers to install it first (winget on Windows, Homebrew on macOS, the
 official KiCad 10 PPA on Ubuntu, the distro's package elsewhere). Run the same line again to update.
+Then [set up the Add to KiCad button](#add-to-kicad-a-toolbar-button-for-digikey-and-mouser) (three clicks, once).
 
 **Before you run it:** open KiCad once and accept the default libraries, then close it. The library step
 needs KiCad's library tables to exist, and KiCad must be closed while they are edited. If you skip this, the
@@ -38,7 +39,8 @@ Already cloned? Run `install.ps1` (Windows: `powershell -ExecutionPolicy Bypass 
 | **Interactive HTML BOM** | toolbar button in the PCB editor, and the `ibom` command | PyPI, pinned in `requirements-nodeps.txt` |
 | **KiKit** | panelization and "show/hide references" buttons, and the `kikit` command | PyPI, pinned in `requirements.txt` |
 | **`kfab`** | ERC + DRC + every fab file in one command (below) | `tools/kfab.py` |
-| **`kpart`** | any LCSC / EasyEDA part (1M+) into your Personal library: symbol, footprint, 3D model (below) | `tools/kpart.py` + easyeda2kicad |
+| **Add to KiCad** button | Chrome toolbar button: a DigiKey or Mouser part's symbol, footprint, 3D model and datasheet into your library (below) | `browser/extension/` + `tools/kpart_host.py` |
+| **`kpart`** | the same from a terminal: imports an Ultra Librarian / SnapMagic / SamacSys zip | `tools/kpart.py` |
 | **`trace-calc`** | trace width / current / voltage drop / via count calculator (below) | `tools/trace_calc.py` |
 | **PCBWay template** | File > New Project > New Project from Template > *PCBWay 2-layer* | `templates/pcbway-2layer/` |
 | **Personal library** | a *Personal* symbol and footprint library, plus 3D models, kept in git | `library/` |
@@ -63,7 +65,7 @@ It runs ERC, then DRC with schematic parity, prints a summary, and writes to `fa
 | File | For |
 |---|---|
 | `<name>_gerbers.zip` | the board order (Gerbers + Excellon drill, PTH and NPTH separate) |
-| `<name>_bom.csv` | assembly: grouped by value + footprint, DNP parts left out, MPN / Manufacturer / LCSC columns |
+| `<name>_bom.csv` | assembly: grouped by value + footprint, DNP parts left out, MPN / Manufacturer / DigiKey / Mouser columns |
 | `<name>_pos.csv` | assembly: pick-and-place, both sides, mm |
 | `<name>_ibom.html` | hand assembly and bring-up: click a part, see where it goes |
 | `<name>_schematic.pdf`, `<name>_board.pdf` | review |
@@ -74,34 +76,68 @@ It runs ERC, then DRC with schematic parity, prints a summary, and writes to `fa
 It exits with 1 if ERC or DRC has errors (the files are still made, so you can look), which is what makes
 the CI check below fail. Needs KiCad 8 or newer.
 
-Add the fields `MPN`, `Manufacturer` (and `LCSC` for JLCPCB) to your symbols and they flow into the BOM.
+Parts added with the Add to KiCad button already have `MPN`, `Manufacturer` and a `DigiKey` or `Mouser` field, so
+they flow straight into the BOM. (With `--fab jlcpcb` the BOM has an `LCSC` column instead, which JLCPCB needs.)
 
-## kpart: any LCSC part into your library
+## Add to KiCad: a toolbar button for DigiKey and Mouser
+
+On a DigiKey or Mouser product page, click the **Add to KiCad** button in Chrome's toolbar:
+
+1. The popup reads the part off the page (MPN, manufacturer, DigiKey/Mouser part number, datasheet link).
+   Check it; everything is editable, and it works on any page if you type the part in.
+2. Pick the **library** (Personal, any other library in `library/`, or *New library…*, which creates one
+   and registers it in KiCad) and what to **store**: symbol, footprint, 3D model, datasheet.
+3. Pick where the models come from: **Ultra Librarian**, **SnapMagic** or **SamacSys**. If the page links to
+   one, it's marked *on this page* and preselected.
+4. Click **Get models**. That site opens on the part, where you're already logged in (log in to each site once,
+   normally; the extension never sees your password). Click its download button and choose the KiCad
+   format. When the download finishes, the part is filed into your library, committed if you ticked
+   *Commit* (and pushed if you ticked *Push*), and the toolbar icon shows ✓ with a notification.
+
+Already downloaded the zip? Open *Already downloaded the zip?* in the popup and pick it. Tick only
+*Datasheet* to just save the datasheet for a part you already have.
+
+What lands where (`library/` is `${KICAD_SETUP_LIB}` in KiCad):
+
+| | |
+|---|---|
+| `<Library>.kicad_sym` | the symbol, its Footprint field pointing at `<Library>:<footprint>`, with `MPN`, `Manufacturer`, `DigiKey`/`Mouser`, `Datasheet` and `Datasheet URL` fields |
+| `<Library>.pretty/` | the footprint, its 3D model linked as `${KICAD_SETUP_LIB}/3d/<model>` (STEP preferred), so it shows in the 3D viewer and in `kfab`'s STEP export on every computer |
+| `3d/` | the STEP / WRL models |
+| `datasheets/` | the PDFs. Press **D** on a part in the schematic to open its datasheet, offline. |
+
+**Datasheets aren't committed**: the repo is public, datasheets are the manufacturers' copyrighted files, and
+they add up. Each symbol keeps the web link in `Datasheet URL`; on another computer run `kpart --datasheets`
+to download any it's missing.
+
+A part already in the library is kept unless you tick *Replace existing*, so your own fixes survive. Check
+pin 1, the pads and the pinout of a new part against its datasheet before ordering a board.
+
+**Setting it up** (once per computer, after the installer has run):
+
+1. Open `chrome://extensions` and turn on **Developer mode** (top right).
+2. Click **Load unpacked** and choose the `browser/extension` folder in this repo (`~/kicad-setup/browser/extension`).
+3. Pin it: the puzzle-piece icon in the toolbar, then the pin next to *Add to KiCad*.
+
+It updates with `git pull` (then click the reload arrow on its card in `chrome://extensions`). Edge, Brave,
+Arc and Chromium work the same way. If the popup says the helper isn't installed, rerun the installer and
+restart the browser. The helper logs to `~/.local/share/kicad-setup/host.log`
+(`%LOCALAPPDATA%\kicad-setup\host.log` on Windows).
+
+## kpart: the same from a terminal
 
 ```bash
-kpart C2040                 # RP2040: symbol, footprint and 3D model
-kpart C2040 C14663 C25804   # several at once
-kpart C2040 --commit        # and commit it, so every computer gets it on the next pull
-kpart C2040 --overwrite     # replace a part you already have
-kpart --list                # what's in the Personal library
+kpart ~/Downloads/ul_RP2040.zip                      # into Personal
+kpart part.zip --library Power --commit              # another library; commit (--push to push too)
+kpart part.zip --mpn RP2040 --manufacturer "Raspberry Pi" --datasheet https://example.com/rp2040.pdf
+kpart part.zip --no-model --overwrite                # leave something out; replace what's there
+kpart --list                                         # libraries and their parts
+kpart --new-library Power                            # a new library, registered in KiCad
+kpart --datasheets                                   # download datasheets missing on this computer
 ```
 
-The C-number is the "LCSC Part #" on the part's page at lcsc.com or jlcpcb.com/parts. LCSC has symbols,
-footprints and 3D models for over a million parts; `kpart` converts one with
-[easyeda2kicad](https://github.com/uPesy/easyeda2kicad.py) and files it in `library/`:
-
-- the symbol goes in **Personal**, pointing at its footprint, with `LCSC`, `MPN`, `Manufacturer` and
-  `Datasheet` filled in (so `kfab`'s BOM is complete for PCBWay or JLCPCB assembly);
-- the footprint goes in **Personal.pretty**, its 3D model linked as `${KICAD_SETUP_LIB}/3d/<model>.step`, so
-  it shows in the 3D viewer and in `kfab`'s STEP export on every computer;
-- the model files go in `library/3d/`.
-
-Parts you already have are kept unless you pass `--overwrite`, so your own fixes survive.
-These are community-drawn parts: **check pin 1, the pads and the pinout against the datasheet** before you
-order a board with a new one.
-
-For parts LCSC doesn't stock, download the KiCad zip from SnapMagic, Ultra Librarian or Mouser/DigiKey's
-"ECAD model" link and import it with the **Impart** plugin (Plugin and Content Manager), saving into Personal.
+It reads the KiCad files in a zip from Ultra Librarian, SnapMagic or SamacSys, whatever folder layout they
+use, prefers KiCad 6+ files over KiCad 5 ones, and brings them up to your KiCad's format with `kicad-cli`.
 
 ## trace-calc
 
@@ -151,7 +187,6 @@ These aren't automated because they're GUI-only or need extra system tools. All 
 - **PCBWay Plug-In for KiCad**: one-click upload to a PCBWay quote. `kfab` already makes the zip, so this
   only saves a few clicks.
 - **Board2Pdf**: nicer, configurable PDF plots of the board for review.
-- **Impart**: imports the part zips from SnapMagic, Ultra Librarian and Mouser/DigiKey into a library.
 
 Don't also install iBOM or KiKit from the Plugin and Content Manager, or you'll get two of each button (the
 installer warns you if it finds them).
@@ -167,7 +202,7 @@ git -C ~/kicad-setup pull && ~/kicad-setup/install.sh   # or just rerun the boot
 ```
 
 On Windows use `install.ps1` with the same arguments; `-SkipKiCad` never offers to install KiCad and `-Yes`
-installs it without asking. Steps: `packages`, `plugins`, `templates`, `libraries`, `commands`.
+installs it without asking. Steps: `packages`, `plugins`, `templates`, `libraries`, `commands`, `browser`.
 
 The library step keeps a backup of each table it edits (`sym-lib-table.kicad-setup.bak`). It only ever adds,
 replaces or removes its own *Personal* rows; a library of yours with the same name is left alone.
@@ -193,7 +228,9 @@ install.ps1 / install.sh        find (or install) KiCad, then run setup/install.
 setup/install.py                the installer steps
 tools/kfab.py                   ERC + DRC + fab outputs
 tools/trace_calc.py             trace / via calculator
-tools/kpart.py                  LCSC parts into the Personal library
+tools/kpart.py                  vendor zips and datasheets into a library
+tools/kpart_host.py             the local helper the Chrome extension talks to
+browser/extension/              the Add to KiCad Chrome extension
 tools/kicadenv.py               finds KiCad and its folders on each OS
 tools/launch.py                 runs KiKit / iBOM with the private package folder
 templates/pcbway-2layer/        the project template

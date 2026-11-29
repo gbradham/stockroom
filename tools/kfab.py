@@ -8,7 +8,8 @@ current folder). Outputs go to PROJECT/fab/ unless -o says otherwise:
 
     reports/erc.json, reports/drc.json   ERC and DRC (with schematic parity), summarised on screen
     gerbers/ + <name>_gerbers.zip        Gerbers and Excellon drill files, zipped for upload
-    <name>_bom.csv                       BOM grouped by value and footprint, DNP parts left out
+    <name>_bom.csv                       BOM grouped by value and footprint, DNP parts left out, with
+                                         MPN, Manufacturer, DigiKey and Mouser columns (LCSC for --fab jlcpcb)
     <name>_pos.csv                       pick-and-place, both sides, mm (JLCPCB column names with --fab jlcpcb)
     <name>_schematic.pdf, _board.pdf     for review
     <name>.step                          3D model for mechanical CAD (SOLIDWORKS, FreeCAD, Fusion)
@@ -41,11 +42,15 @@ import kicadenv  # noqa: E402
 STEPS = ("erc", "drc", "gerbers", "drill", "bom", "pos", "pdf", "step", "render", "ibom")
 FABS = ("pcbway", "jlcpcb", "generic")
 TECH_LAYERS = ["F.Paste", "B.Paste", "F.Silkscreen", "B.Silkscreen", "F.Mask", "B.Mask", "Edge.Cuts"]
-BOM_FIELDS = "Reference,Value,Footprint,${QUANTITY},MPN,Manufacturer,LCSC"
+BOM_FIELDS = {
+    "pcbway": "Reference,Value,Footprint,${QUANTITY},MPN,Manufacturer,DigiKey,Mouser",
+    "generic": "Reference,Value,Footprint,${QUANTITY},MPN,Manufacturer,DigiKey,Mouser",
+    "jlcpcb": "Reference,Value,Footprint,${QUANTITY},MPN,Manufacturer,LCSC",
+}
 BOM_LABELS = {
+    "pcbway": "Designator,Value,Package,Qty,Manufacturer Part Number,Manufacturer,DigiKey,Mouser",
+    "generic": "Reference,Value,Footprint,Qty,MPN,Manufacturer,DigiKey,Mouser",
     "jlcpcb": "Designator,Comment,Footprint,Quantity,MPN,Manufacturer,LCSC Part #",
-    "pcbway": "Designator,Value,Package,Qty,Manufacturer Part Number,Manufacturer,LCSC",
-    "generic": "Reference,Value,Footprint,Qty,MPN,Manufacturer,LCSC",
 }
 JLC_POS_HEADER = {"Ref": "Designator", "Val": "Val", "Package": "Package", "PosX": "Mid X", "PosY": "Mid Y",
                   "Rot": "Rotation", "Side": "Layer"}
@@ -230,7 +235,7 @@ def build(args):
         made.append(z)
     if sch and "bom" not in skip:
         bom = os.path.join(out, name + "_bom.csv")
-        run.cli("sch", "export", "bom", "--fields", BOM_FIELDS, "--labels", BOM_LABELS[args.fab],
+        run.cli("sch", "export", "bom", "--fields", BOM_FIELDS[args.fab], "--labels", BOM_LABELS[args.fab],
                 "--group-by", "Value,Footprint", "--ref-range-delimiter", "", "--exclude-dnp", "-o", bom, sch)
         made.append(bom)
     if pcb and "pos" not in skip:
@@ -290,7 +295,7 @@ def build(args):
     if args.fab == "pcbway" and pcb and "gerbers" not in skip:
         print("  PCBWay: upload %s_gerbers.zip; for assembly also the _bom.csv and _pos.csv" % name)
     elif args.fab == "jlcpcb" and pcb and "gerbers" not in skip:
-        print("  JLCPCB: upload %s_gerbers.zip; for assembly the _bom.csv (LCSC field) and _pos.csv" % name)
+        print("  JLCPCB: upload %s_gerbers.zip; for assembly the _bom.csv (needs an LCSC field) and _pos.csv" % name)
     if errors:
         print("kfab: %d ERC/DRC error(s); see %s" % (errors, reports))
     return 1 if errors and not args.allow_violations else 0

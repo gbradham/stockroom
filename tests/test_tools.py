@@ -11,6 +11,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path[:0] = [os.path.join(ROOT, "tools"), os.path.join(ROOT, "setup")]
 
 import install  # noqa: E402
+import libtables  # noqa: E402
 import kfab  # noqa: E402
 import trace_calc as tc  # noqa: E402
 
@@ -150,35 +151,45 @@ class Installer(unittest.TestCase):
 
     def test_lib_table_add_is_idempotent_and_removable(self):
         original = self.read(self.sym)
-        row = install.lib_row("Personal", "${KICAD_SETUP_LIB}/Personal.kicad_sym", "Personal from kicad-setup")
-        install.set_table(self.ctx, self.sym, "Personal", row)
+        row = libtables.lib_row("Personal", "${KICAD_SETUP_LIB}/Personal.kicad_sym", "Personal from kicad-setup")
+        self.assertEqual(libtables.set_row(self.sym, "Personal", row), "added")
         once = self.read(self.sym)
-        install.set_table(self.ctx, self.sym, "Personal", row)
-        self.assertEqual(self.read(self.sym), once)
+        self.assertEqual(libtables.set_row(self.sym, "Personal", row), "unchanged")
         self.assertEqual(once.count('(name "Personal")'), 1)
         self.assertIn('(name "Device")', once)
         self.assertTrue(once.rstrip().endswith(")"))
         self.assertEqual(self.read(self.sym + ".kicad-setup.bak"), original)
-        install.set_table(self.ctx, self.sym, "Personal", None)
+        self.assertEqual(libtables.our_rows(self.sym), ["Personal"])
+        self.assertEqual(libtables.set_row(self.sym, "Personal", None), "removed")
         self.assertEqual(self.read(self.sym), original)
 
     def test_lib_table_leaves_a_foreign_library_alone(self):
-        foreign = install.lib_row("Personal", "/somewhere/else.kicad_sym", "mine")
-        install.set_table(self.ctx, self.sym, "Personal", foreign)   # not ours: no MARK in descr
+        libtables.set_row(self.sym, "Personal", libtables.lib_row("Personal", "/else.kicad_sym", "mine"))
         before = self.read(self.sym)
-        install.set_table(self.ctx, self.sym, "Personal", install.lib_row("Personal", "y", "from kicad-setup"))
+        row = libtables.lib_row("Personal", "y", "from kicad-setup")
+        self.assertEqual(libtables.set_row(self.sym, "Personal", row), "foreign")
         self.assertEqual(self.read(self.sym), before)
-        self.assertTrue(any("didn't add" in n for n in self.ctx.notes))
+
+    def test_register_both_tables(self):
+        fp = os.path.join(self.k.config_dir, "fp-lib-table")
+        with io.open(fp, "w", encoding="utf-8") as f:
+            f.write("(fp_lib_table\n  (version 7)\n)\n")
+        res = libtables.register(self.k.config_dir, "Power")
+        self.assertEqual(res, {"sym-lib-table": "added", "fp-lib-table": "added"})
+        self.assertIn('${KICAD_SETUP_LIB}/Power.pretty', self.read(fp))
+        libtables.unregister(self.k.config_dir, "Power")
+        self.assertNotIn("Power", self.read(fp))
 
     def test_path_var(self):
         cfg = os.path.join(self.k.config_dir, "kicad_common.json")
         with io.open(cfg, "w", encoding="utf-8") as f:
             json.dump({"environment": {"show_warning_dialog": False, "vars": None}, "system": {"x": 1}}, f)
-        install.set_path_var(self.ctx, "/repo/library")
+        self.assertTrue(libtables.set_path_var(self.k.config_dir, "/repo/library"))
         d = json.loads(self.read(cfg))
-        self.assertEqual(d["environment"]["vars"], {install.LIB_VAR: "/repo/library"})
+        self.assertEqual(d["environment"]["vars"], {libtables.LIB_VAR: "/repo/library"})
         self.assertEqual(d["system"], {"x": 1})
-        install.set_path_var(self.ctx, None)
+        self.assertFalse(libtables.set_path_var(self.k.config_dir, "/repo/library"))
+        libtables.set_path_var(self.k.config_dir, None)
         self.assertIsNone(json.loads(self.read(cfg))["environment"]["vars"])
 
     def test_plugin_loader_is_valid_python(self):

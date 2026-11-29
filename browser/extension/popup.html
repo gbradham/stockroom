@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Add to KiCad</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <header>
+    <img src="icons/icon32.png" alt="" width="20" height="20">
+    <h1>Add to KiCad</h1>
+    <span id="helper" class="pill" title="The kicad-setup helper on this computer">…</span>
+  </header>
+
+  <section id="setup" class="notice error" hidden>
+    <strong>The kicad-setup helper isn't installed.</strong>
+    Run the kicad-setup installer on this computer, then restart the browser.
+    <code id="setup-detail"></code>
+  </section>
+
+  <section id="status" class="notice" hidden>
+    <div id="status-text"></div>
+    <div class="row-buttons"><button id="status-close" class="link">Dismiss</button><button id="cancel" class="link" hidden>Cancel</button></div>
+  </section>
+
+  <form id="form" autocomplete="off">
+    <fieldset class="part">
+      <label class="field"><span>MPN</span><input id="mpn" required placeholder="Manufacturer part #"></label>
+      <label class="field"><span>Manufacturer</span><input id="manufacturer"></label>
+      <label class="field"><span>Distributor #</span><input id="distributorPn"></label>
+      <label class="field"><span>From</span>
+        <select id="distributor"><option value="">—</option><option>DigiKey</option><option>Mouser</option></select>
+      </label>
+      <label class="field wide"><span>Datasheet</span><input id="datasheet" type="url" placeholder="https://…pdf"></label>
+      <p id="found" class="hint wide"></p>
+    </fieldset>
+
+    <fieldset>
+      <legend>Library</legend>
+      <div class="inline">
+        <select id="library"></select>
+      </div>
+      <div id="new-lib" class="inline" hidden>
+        <input id="new-lib-name" placeholder="New library name, e.g. Power" pattern="[A-Za-z0-9][A-Za-z0-9 _.+\-]{0,63}">
+        <button type="button" id="new-lib-create">Create</button>
+      </div>
+    </fieldset>
+
+    <fieldset>
+      <legend>Store</legend>
+      <div class="checks">
+        <label><input type="checkbox" name="want" value="symbol" checked> Symbol</label>
+        <label><input type="checkbox" name="want" value="footprint" checked> Footprint</label>
+        <label><input type="checkbox" name="want" value="model" checked> 3D model</label>
+        <label><input type="checkbox" name="want" value="datasheet" checked> Datasheet</label>
+      </div>
+    </fieldset>
+
+    <fieldset id="source-set">
+      <legend>Models from</legend>
+      <div class="segmented" role="radiogroup">
+        <label><input type="radio" name="source" value="ultralibrarian"><span>Ultra Librarian<em data-for="ultralibrarian"></em></span></label>
+        <label><input type="radio" name="source" value="snapmagic"><span>SnapMagic<em data-for="snapmagic"></em></span></label>
+        <label><input type="radio" name="source" value="samacsys"><span>SamacSys<em data-for="samacsys"></em></span></label>
+      </div>
+      <details id="recent-box">
+        <summary>Already downloaded the zip?</summary>
+        <select id="recent"><option value="">Choose a recent .zip download…</option></select>
+      </details>
+    </fieldset>
+
+    <fieldset>
+      <legend>Options</legend>
+      <div class="checks">
+        <label title="git-commit the library change"><input type="checkbox" id="commit" checked> Commit</label>
+        <label title="and push it, so your other computers get it"><input type="checkbox" id="push"> Push</label>
+        <label title="replace the part if the library already has it"><input type="checkbox" id="overwrite"> Replace existing</label>
+      </div>
+    </fieldset>
+
+    <button id="go" type="submit" class="primary">Get models</button>
+    <p id="go-hint" class="hint center"></p>
+  </form>
+
+  <script src="extract.js"></script>
+  <script src="popup.js"></script>
+</body>
+</html>

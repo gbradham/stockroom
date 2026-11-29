@@ -3,7 +3,7 @@
     python setup/install.py [--only STEP,...] [--skip STEP,...] [--uninstall] [--dry-run]
 
 Steps (all by default):
-    packages   pip-installs KiKit, Interactive HTML BOM and easyeda2kicad (for kpart) (versions in requirements.txt) into a private
+    packages   pip-installs KiKit and Interactive HTML BOM (versions in requirements.txt) into a private
                folder with KiCad's own Python. Nothing goes into KiCad's install, so no admin rights are
                needed and a KiCad update can't be broken by it.
     plugins    puts the kicad_setup_plugins action-plugin loader in KiCad's scripting/plugins folder, so the
@@ -13,6 +13,9 @@ Steps (all by default):
                tables, through a ${KICAD_SETUP_LIB} path variable. KiCad must be closed for this step,
                and must have been opened once so its tables exist.
     commands   writes kfab, trace-calc, kpart, kikit and ibom launchers into a bin folder (see the end of the run).
+    browser    registers the helper the "Add to KiCad" Chrome extension talks to (Chrome, Edge, Brave, Arc,
+               Chromium). Load the extension itself once: chrome://extensions > Developer mode >
+               Load unpacked > browser/extension in this repo.
 
 Run it again any time (after a git pull, or after installing a new KiCad): every step is safe to repeat.
 """
@@ -29,12 +32,10 @@ import sys
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, "tools"))
 import kicadenv  # noqa: E402
+import libtables  # noqa: E402
 
-STEPS = ("packages", "plugins", "templates", "libraries", "commands")
+STEPS = ("packages", "plugins", "templates", "libraries", "commands", "browser")
 PLUGIN_PKG = "kicad_setup_plugins"
-LIB_VAR = "KICAD_SETUP_LIB"
-LIB_NAME = "Personal"
-MARK = "kicad-setup"         # in descr of the lib-table rows we own, so uninstall finds them
 TEMPLATES = os.path.join(REPO, "templates")
 COMMANDS = {                 # name -> (python file in tools/, or "module:function" run through launch.py)
     "kfab": "kfab.py",
@@ -195,92 +196,49 @@ def kicad_running():
         return False
 
 
-def lib_row(name, uri, descr):
-    return '  (lib (name "%s")(type "KiCad")(uri "%s")(options "")(descr "%s"))\n' % (name, uri, descr)
+LIB_DIR = os.path.join(REPO, "library")
 
 
-def set_table(ctx, path, row_name, row):
-    """Add (or replace) our row in a global sym-lib-table / fp-lib-table, keeping a .bak of the original."""
-    with io.open(path, encoding="utf-8") as f:
-        text = f.read()
-    pattern = re.compile(r'^[ \t]*\(lib \(name "?%s"?\).*%s.*\)\s*\n' % (re.escape(row_name), MARK), re.M)
-    new = pattern.sub("", text)   # drop our old row (a moved repo gets a fresh one)
-    if row is not None:
-        if re.search(r'\(name "?%s"?\)' % re.escape(row_name), new):
-            ctx.notes.append("%s already has a library called %s that kicad-setup didn't add; left it alone."
-                             % (path, row_name))
-            return
-        end = new.rstrip().rfind(")")
-        new = new[:end].rstrip() + "\n" + row + ")\n"
-    if new == text:
-        ctx.say("unchanged %s" % path)
-        return
-    ctx.say("update %s" % path)
-    if not ctx.dry:
-        bak = path + ".kicad-setup.bak"
-        if not os.path.exists(bak):
-            shutil.copyfile(path, bak)
-        with io.open(path, "w", encoding="utf-8", newline="\n") as f:
-            f.write(new)
-
-
-def set_path_var(ctx, value):
-    """Set (or with value None, remove) ${KICAD_SETUP_LIB} in kicad_common.json."""
-    path = os.path.join(ctx.k.config_dir, "kicad_common.json")
-    with io.open(path, encoding="utf-8") as f:
-        cfg = json.load(f)
-    env = cfg.setdefault("environment", {})
-    env_vars = env.get("vars") or {}
-    if value is None:
-        if LIB_VAR not in env_vars:
-            return
-        env_vars.pop(LIB_VAR)
-    else:
-        if env_vars.get(LIB_VAR) == value:
-            ctx.say("unchanged ${%s} = %s" % (LIB_VAR, value))
-            return
-        env_vars[LIB_VAR] = value
-    env["vars"] = env_vars or None
-    ctx.say("%s ${%s} in %s" % ("remove" if value is None else "set", LIB_VAR, path))
-    if not ctx.dry:
-        with io.open(path, "w", encoding="utf-8", newline="\n") as f:
-            json.dump(cfg, f, indent=2)
-            f.write("\n")
-
-
-def _lib_files(ctx):
-    cfg = ctx.k.config_dir
-    files = [os.path.join(cfg, n) for n in ("kicad_common.json", "sym-lib-table", "fp-lib-table")]
-    missing = [f for f in files if not os.path.exists(f)]
-    return files, missing
+def repo_libraries():
+    """Every <name>.kicad_sym in library/ (Personal, plus any made with kpart --new-library or the extension)."""
+    return sorted(f[:-len(".kicad_sym")] for f in os.listdir(LIB_DIR) if f.endswith(".kicad_sym"))
 
 
 def step_libraries(ctx):
-    files, missing = _lib_files(ctx)
-    if missing:
-        ctx.notes.append("Skipped libraries: %s doesn't exist yet. Open KiCad once (accept the default "
-                         "libraries when it asks), close it, and run the installer again." % missing[0])
+    cfg = ctx.k.config_dir
+    if not libtables.tables_exist(cfg):
+        ctx.notes.append("Skipped libraries: KiCad's library tables don't exist yet in %s. Open KiCad once "
+                         "(accept the default libraries when it asks), close it, and run the installer again." % cfg)
         return
     if kicad_running():
         raise RuntimeError("close KiCad first: it rewrites its library tables on exit (or --skip libraries)")
-    lib = os.path.join(REPO, "library").replace("\\", "/")
-    set_path_var(ctx, lib)
-    descr = "Personal library from %s" % MARK
-    set_table(ctx, files[1], LIB_NAME,
-              lib_row(LIB_NAME, "${%s}/%s.kicad_sym" % (LIB_VAR, LIB_NAME), descr))
-    set_table(ctx, files[2], LIB_NAME,
-              lib_row(LIB_NAME, "${%s}/%s.pretty" % (LIB_VAR, LIB_NAME), descr))
+    lib = LIB_DIR.replace("\\", "/")
+    changed = libtables.set_path_var(cfg, lib, dry=ctx.dry)
+    ctx.say("%s ${%s} = %s" % ("set" if changed else "unchanged", libtables.LIB_VAR, lib))
+    wanted = repo_libraries()
+    for name in wanted:
+        res = libtables.register(cfg, name, dry=ctx.dry)
+        if "foreign" in res.values():
+            ctx.notes.append("KiCad already has a library called %s that kicad-setup didn't add; left it alone."
+                             % name)
+        ctx.say("library %s: %s" % (name, ", ".join(sorted(set(res.values())))))
+    # libraries we registered earlier whose files are gone (deleted or renamed in the repo)
+    for name in sorted(set(libtables.our_rows(os.path.join(cfg, "sym-lib-table"))) - set(wanted)):
+        libtables.unregister(cfg, name, dry=ctx.dry)
+        ctx.say("library %s: removed (no longer in library/)" % name)
 
 
 def unstep_libraries(ctx):
-    files, missing = _lib_files(ctx)
-    if missing:
+    cfg = ctx.k.config_dir
+    if not libtables.tables_exist(cfg):
         return
     if kicad_running():
         raise RuntimeError("close KiCad first: it rewrites its library tables on exit")
-    set_table(ctx, files[1], LIB_NAME, None)
-    set_table(ctx, files[2], LIB_NAME, None)
-    set_path_var(ctx, None)
+    for table in ("sym-lib-table", "fp-lib-table"):
+        for name in libtables.our_rows(os.path.join(cfg, table)):
+            libtables.set_row(os.path.join(cfg, table), name, None, dry=ctx.dry)
+            ctx.say("remove %s from %s" % (name, table))
+    libtables.set_path_var(cfg, None, dry=ctx.dry)
 
 
 # ---------------------------------------------------------------- commands
@@ -293,7 +251,7 @@ def _launcher(ctx, name, target):
     else:
         args = [os.path.join(tools, "launch.py"), ctx.deps, target]
     if kicadenv.WIN:
-        body = ('@echo off\r\nset "KICAD_SETUP_DEPS=%s"\r\n"%s" %s %%*\r\n'
+        body = ('@echo off\nset "KICAD_SETUP_DEPS=%s"\n"%s" %s %%*\n'
                 % (ctx.deps, py, " ".join('"%s"' % a for a in args)))
         return os.path.join(ctx.bin, name + ".cmd"), body
     q = lambda s: "'" + s.replace("'", "'\\''") + "'"  # noqa: E731
@@ -323,6 +281,89 @@ def unstep_commands(ctx):
             ctx.say("remove %s" % path)
             if not ctx.dry:
                 os.remove(path)
+
+
+# ---------------------------------------------------------------- browser
+
+HOST_NAME = "com.gbradham.kicad_setup"
+EXTENSION_ID = "dmpchcbnimhpadhmeeondheidpgkcfeh"          # fixed by the "key" in browser/extension/manifest.json
+EXTENSION_DIR = os.path.join(REPO, "browser", "extension")
+
+
+def _browser_dirs():
+    """NativeMessagingHosts folders of the Chromium browsers installed for this user (not on Windows,
+    where the registry is used)."""
+    home = os.path.expanduser("~")
+    if kicadenv.MAC:
+        base = os.path.join(home, "Library", "Application Support")
+        browsers = ["Google/Chrome", "Google/Chrome Beta", "Google/Chrome Canary", "Chromium",
+                    "BraveSoftware/Brave-Browser", "Microsoft Edge", "Arc/User Data", "Vivaldi"]
+    else:
+        base = os.environ.get("XDG_CONFIG_HOME") or os.path.join(home, ".config")
+        browsers = ["google-chrome", "google-chrome-beta", "chromium", "BraveSoftware/Brave-Browser",
+                    "microsoft-edge", "vivaldi"]
+    dirs = [os.path.join(base, b, "NativeMessagingHosts") for b in browsers
+            if os.path.isdir(os.path.join(base, b))]
+    chrome = os.path.join(base, browsers[0], "NativeMessagingHosts")
+    return dirs or [chrome]          # Chrome's folder even if Chrome hasn't been started yet
+
+
+_WIN_KEYS = [r"Software\Google\Chrome\NativeMessagingHosts", r"Software\Microsoft\Edge\NativeMessagingHosts",
+             r"Software\BraveSoftware\Brave-Browser\NativeMessagingHosts", r"Software\Chromium\NativeMessagingHosts"]
+
+
+def _host_paths(ctx):
+    home = kicadenv.setup_home()
+    launcher = os.path.join(home, "bin", "kicad-setup-host" + (".cmd" if kicadenv.WIN else ""))
+    return launcher, os.path.join(home, "browser", HOST_NAME + ".json")
+
+
+def step_browser(ctx):
+    launcher, manifest = _host_paths(ctx)
+    py = sys.executable if kicadenv.WIN and not ctx.k.python else (ctx.k.python or sys.executable)
+    host = os.path.join(REPO, "tools", "kpart_host.py")
+    if kicadenv.WIN:
+        write(ctx, launcher, '@echo off\n"%s" -u "%s" %%*\n' % (py, host))   # write() makes the line ends CRLF
+    else:
+        write(ctx, launcher, "#!/bin/sh\n# written by kicad-setup: Chrome's helper for the Add to KiCad button\n"
+                             "exec '%s' -u '%s' \"$@\"\n" % (py.replace("'", "'\\''"), host.replace("'", "'\\''")),
+              executable=True)
+    text = json.dumps({"name": HOST_NAME, "description": "kicad-setup: Add to KiCad",
+                       "path": launcher, "type": "stdio",
+                       "allowed_origins": ["chrome-extension://%s/" % EXTENSION_ID]}, indent=2) + "\n"
+    write(ctx, manifest, text)
+    if kicadenv.WIN:
+        import winreg
+        for key in _WIN_KEYS:
+            ctx.say("registry HKCU\\%s\\%s" % (key, HOST_NAME))
+            if not ctx.dry:
+                with winreg.CreateKey(winreg.HKEY_CURRENT_USER, key + "\\" + HOST_NAME) as k:
+                    winreg.SetValueEx(k, "", 0, winreg.REG_SZ, manifest)
+    else:
+        for d in _browser_dirs():
+            write(ctx, os.path.join(d, HOST_NAME + ".json"), text)
+    ctx.notes.append("Chrome extension: open chrome://extensions, turn on Developer mode, click Load unpacked "
+                     "and choose %s (once per browser; it then updates with git pull)." % EXTENSION_DIR)
+
+
+def unstep_browser(ctx):
+    launcher, manifest = _host_paths(ctx)
+    paths = [launcher, manifest]
+    if kicadenv.WIN:
+        import winreg
+        for key in _WIN_KEYS:
+            try:
+                winreg.DeleteKey(winreg.HKEY_CURRENT_USER, key + "\\" + HOST_NAME)
+                ctx.say("removed registry HKCU\\%s\\%s" % (key, HOST_NAME))
+            except OSError:
+                pass
+    else:
+        paths += [os.path.join(d, HOST_NAME + ".json") for d in _browser_dirs()]
+    for p in paths:
+        if os.path.exists(p):
+            ctx.say("remove %s" % p)
+            if not ctx.dry:
+                os.remove(p)
 
 
 # ---------------------------------------------------------------- main

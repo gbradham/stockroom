@@ -1,26 +1,30 @@
 #!/usr/bin/env python3
-"""kpart: add parts from LCSC / EasyEDA (over a million of them) to the Personal library, with symbol,
-footprint and 3D model, in one command.
+"""kpart: put a part's symbol, footprint, 3D model and datasheet into your KiCad library.
 
-    kpart C2040                    RP2040: symbol, footprint and 3D model into library/
-    kpart C2040 C14663 C25804      several at once
-    kpart C2040 --overwrite        replace a part that's already in the library
-    kpart C2040 --commit           and git-commit the library change
-    kpart --list                   what's in the Personal library
+    kpart ~/Downloads/ul_RP2040.zip                 import an Ultra Librarian / SnapMagic / SamacSys zip
+    kpart part.zip --library Power                  into another library (see --list)
+    kpart part.zip --mpn RP2040 --manufacturer "Raspberry Pi" --datasheet https://.../rp2040.pdf
+    kpart part.zip --no-model --overwrite --commit  pick what to store; replace; git-commit
+    kpart --list                                    libraries and the parts in them
+    kpart --new-library Power                       a new library, registered in KiCad
+    kpart --datasheets                              download any datasheet this computer doesn't have
 
-Find the C-number on lcsc.com (or jlcpcb.com/parts): it's the "LCSC Part #" on each part's page.
+The Chrome extension (browser/) drives the same code: one click on a DigiKey or Mouser page.
 
-What lands where (library/ is ${KICAD_SETUP_LIB}):
-    Personal.kicad_sym             the symbol, with Footprint = Personal:<footprint>, and the LCSC,
-                                   MPN, Manufacturer and Datasheet fields filled in (kfab's BOM uses them)
-    Personal.pretty/<fp>.kicad_mod the footprint, its 3D model linked as ${KICAD_SETUP_LIB}/3d/<model>.step
-    3d/<model>.step, .wrl          the 3D model (STEP for mechanical CAD and kfab's STEP export)
+Where things go (library/ is ${KICAD_SETUP_LIB} in KiCad):
+    <Library>.kicad_sym             the symbol, its Footprint field set to <Library>:<footprint>, plus MPN,
+                                    Manufacturer, Datasheet and distributor part number fields
+    <Library>.pretty/               the footprint, its 3D model linked as ${KICAD_SETUP_LIB}/3d/<model>
+    3d/                             STEP (preferred) and WRL models
+    datasheets/                     PDFs. Not committed (they're the manufacturers' copyrighted files, and
+                                    big): the symbol keeps the web link in "Datasheet URL", and
+                                    `kpart --datasheets` fetches them again on another computer.
 
-The conversion is done by easyeda2kicad (https://github.com/uPesy/easyeda2kicad.py). Community-drawn
-EasyEDA parts vary in quality: check pin 1, pad sizes and the pinout against the datasheet before you
-order a board with a new part.
+A part already in the library is kept unless you pass --overwrite, so your own fixes survive.
+Pick the "KiCad 6 or newer" format when the download page asks; KiCad 5 symbols are converted when the
+installed kicad-cli can do it.
 
-Plain Python 3.9+; needs easyeda2kicad (installed by kicad-setup) and an internet connection.
+Plain Python 3.6+, no packages. Uses kicad-cli (if found) to bring files up to your KiCad's format.
 """
 import argparse
 import glob
@@ -31,15 +35,21 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import urllib.request
+import zipfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import kicadenv  # noqa: E402
+import libtables  # noqa: E402
 
-LIB_NAME = "Personal"
-LIB_VAR = "KICAD_SETUP_LIB"
-DEFAULT_LIB = os.path.join(os.path.dirname(HERE), "library")
-LCSC_RE = re.compile(r"^C\d+$")
+LIB_VAR = libtables.LIB_VAR
+DEFAULT_LIB_DIR = os.path.join(os.path.dirname(HERE), "library")
+DEFAULT_LIBRARY = "Personal"
+PARTS = ("symbol", "footprint", "model", "datasheet")
+MODEL_EXTS = (".step", ".stp", ".wrl")
+NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 _.+-]{0,63}$")
+UA = "Mozilla/5.0 (kicad-setup kpart)"
 
 
 class Failed(Exception):
@@ -48,11 +58,10 @@ class Failed(Exception):
 
 # ---------------------------------------------------------------- s-expression helpers
 
-def top_level_symbols(text):
-    """[(name, start, end)] for each (symbol "NAME" ...) directly inside (kicad_symbol_lib ...)."""
+def _scan(text, depth_wanted, head):
+    """[(start, end)] of every "(head ..." list at nesting depth `depth_wanted` (1 = the file's outer list)."""
     out = []
-    depth, i, n, in_str = 0, 0, len(text), False
-    start = None
+    depth, i, n, in_str, start = 0, 0, len(text), False, None
     while i < n:
         c = text[i]
         if in_str:
@@ -64,210 +73,589 @@ def top_level_symbols(text):
             in_str = True
         elif c == "(":
             depth += 1
-            if depth == 2 and text.startswith("(symbol ", i):
+            if depth == depth_wanted and re.match(r"\(\s*%s[\s)]" % head, text[i:i + len(head) + 3]):
                 start = i
         elif c == ")":
-            if depth == 2 and start is not None:
-                m = re.match(r'\(symbol\s+"((?:[^"\\]|\\.)*)"', text[start:])
-                out.append((m.group(1) if m else "?", start, i + 1))
+            if depth == depth_wanted and start is not None:
+                out.append((start, i + 1))
                 start = None
             depth -= 1
         i += 1
     return out
 
 
+def top_level_symbols(text):
+    """[(name, start, end)] for each (symbol "NAME" ...) directly inside (kicad_symbol_lib ...)."""
+    out = []
+    for s, e in _scan(text, 2, "symbol"):
+        m = re.match(r'\(\s*symbol\s+"((?:[^"\\]|\\.)*)"', text[s:e])
+        out.append((m.group(1) if m else "?", s, e))
+    return out
+
+
+def file_version(text):
+    m = re.search(r"\(\s*version\s+(\d+)", text)
+    return int(m.group(1)) if m else 0
+
+
 def lib_header(text):
-    """The library file with its symbols taken out (version and generator kept)."""
     syms = top_level_symbols(text)
     if not syms:
         return text
     return text[:syms[0][1]].rstrip() + "\n" + text[syms[-1][2]:].lstrip()
 
 
-def merge_symbols(lib_text, new_text, overwrite):
-    """Add new_text's symbols to lib_text. Returns (text, added, skipped)."""
-    have = {name: (s, e) for name, s, e in top_level_symbols(lib_text)}
-    added, skipped = [], []
-    for name, s, e in top_level_symbols(new_text):
-        block = new_text[s:e]
-        if name in have:
+def q(value):
+    return '"%s"' % value.replace("\\", "\\\\").replace('"', '\\"')
+
+
+def properties(block):
+    """[(name, start, end)] of the (property "name" ...) lists directly inside a symbol block."""
+    out = []
+    for s, e in _scan(block, 2, "property"):
+        m = re.match(r'\(\s*property\s+"((?:[^"\\]|\\.)*)"', block[s:e])
+        out.append((m.group(1) if m else "?", s, e))
+    return out
+
+
+def get_property(block, name):
+    for n, s, e in properties(block):
+        if n == name:
+            m = re.match(r'\(\s*property\s+"(?:[^"\\]|\\.)*"\s+"((?:[^"\\]|\\.)*)"', block[s:e])
+            return m.group(1) if m else ""
+    return None
+
+
+def set_property(block, name, value):
+    """Set a symbol property, adding it (hidden, cloned from a hidden field such as Datasheet so it is in
+    the file's own format) if the symbol doesn't have it."""
+    props = properties(block)
+    for n, s, e in props:
+        if n == name:
+            prop = re.sub(r'^(\(\s*property\s+"(?:[^"\\]|\\.)*"\s+)"(?:[^"\\]|\\.)*"',
+                          lambda m: m.group(1) + q(value), block[s:e], count=1)
+            return block[:s] + prop + block[e:]
+    template = None
+    for want in ("Datasheet", "Footprint", "Description", "ki_description"):
+        template = next(((s, e) for n, s, e in props if n == want), None)
+        if template:
+            break
+    if template is None:
+        if not props:
+            raise Failed("symbol has no properties to copy the format from")
+        template = props[-1][1:]
+    s, e = template
+    prop = re.sub(r'^(\(\s*property\s+)"(?:[^"\\]|\\.)*"(\s+)"(?:[^"\\]|\\.)*"',
+                  lambda m: m.group(1) + q(name) + m.group(2) + q(value), block[s:e], count=1)
+    prop = re.sub(r"\(\s*id\s+\d+\s*\)", "", prop)          # KiCad 6 field ids must be unique; drop it
+    if not re.search(r"\bhide\b", prop):                     # extra fields stay hidden on the schematic
+        eff = _scan(prop, 2, "effects")
+        if eff:
+            end = eff[0][1] - 1
+            prop = prop[:end] + " hide" + prop[end:]
+    last_end = props[-1][2]
+    indent = re.search(r"\n([ \t]*)\(\s*property", block)
+    return block[:last_end] + "\n" + (indent.group(1) if indent else "    ") + prop + block[last_end:]
+
+
+def merge_symbol(lib_text, name, block, overwrite):
+    """Add (or with overwrite, replace) one symbol block. Returns (text, "added"|"replaced"|"kept")."""
+    for n, s, e in top_level_symbols(lib_text):
+        if n == name:
             if not overwrite:
-                skipped.append(name)
+                return lib_text, "kept"
+            return lib_text[:s] + block + lib_text[e:], "replaced"
+    end = lib_text.rstrip().rfind(")")
+    return lib_text[:end].rstrip() + "\n  " + block + "\n)\n", "added"
+
+
+# ---------------------------------------------------------------- libraries
+
+def lib_dir_default():
+    return os.path.abspath(os.environ.get("KPART_LIB_DIR", DEFAULT_LIB_DIR))
+
+
+def libraries(lib_dir):
+    return sorted(os.path.basename(p)[:-len(".kicad_sym")] for p in glob.glob(os.path.join(lib_dir, "*.kicad_sym")))
+
+
+def library_parts(lib_dir, library):
+    path = os.path.join(lib_dir, library + ".kicad_sym")
+    with io.open(path, encoding="utf-8") as f:
+        text = f.read()
+    out = []
+    for name, s, e in top_level_symbols(text):
+        block = text[s:e]
+        out.append({"name": name, "mpn": get_property(block, "MPN") or "",
+                    "manufacturer": get_property(block, "Manufacturer") or "",
+                    "footprint": get_property(block, "Footprint") or ""})
+    return out
+
+
+def create_library(lib_dir, name, register=True):
+    """A new empty library (<name>.kicad_sym + <name>.pretty), registered in KiCad's global tables."""
+    if not NAME_RE.match(name):
+        raise Failed("library names are letters, digits, spaces, _ . + - (got %r)" % name)
+    sym = os.path.join(lib_dir, name + ".kicad_sym")
+    if os.path.exists(sym):
+        raise Failed("there is already a %s library" % name)
+    template = os.path.join(lib_dir, DEFAULT_LIBRARY + ".kicad_sym")
+    header = ('(kicad_symbol_lib\n  (version 20231120)\n  (generator "kicad_symbol_editor")\n'
+              '  (generator_version "8.0")\n)\n')
+    if os.path.exists(template):
+        with io.open(template, encoding="utf-8") as f:
+            header = lib_header(f.read())
+    with io.open(sym, "w", encoding="utf-8", newline="\n") as f:
+        f.write(header)
+    pretty = os.path.join(lib_dir, name + ".pretty")
+    os.makedirs(pretty, exist_ok=True)
+    open(os.path.join(pretty, ".gitkeep"), "a").close()
+    note = "created %s" % name
+    if register:
+        note += "; " + register_library(name)
+    return note
+
+
+def register_library(name):
+    try:
+        k = kicadenv.find()
+    except RuntimeError:
+        return "KiCad not found, so not registered: rerun the installer once KiCad is installed"
+    if not libtables.tables_exist(k.config_dir):
+        return "not registered yet: open and close KiCad once, then rerun the installer"
+    res = libtables.register(k.config_dir, name)
+    if "foreign" in res.values():
+        return "KiCad already has a library called %s that kicad-setup didn't add; rename one of them" % name
+    return "registered in KiCad (restart KiCad to see it)"
+
+
+# ---------------------------------------------------------------- KiCad format upgrades
+
+_kicad = []
+
+
+def kicad_cli():
+    if not _kicad:
+        try:
+            _kicad.append(kicadenv.find().cli)
+        except RuntimeError:
+            _kicad.append(None)
+    return _kicad[0]
+
+
+def cli_upgrade(kind, src, dest):
+    """kicad-cli sym|fp upgrade src -o dest. True if it worked."""
+    cli = kicad_cli()
+    if not cli:
+        return False
+    r = subprocess.run([cli, kind, "upgrade", "--force", src, "-o", dest],
+                       stdout=subprocess.PIPE, stderr=subprocess.STDOUT, universal_newlines=True)
+    return r.returncode == 0 and os.path.exists(dest)
+
+
+# ---------------------------------------------------------------- reading a vendor zip
+
+def safe_extract(zip_path, dest):
+    with zipfile.ZipFile(zip_path) as z:
+        for info in z.infolist():
+            name = info.filename.replace("\\", "/")
+            if name.startswith("/") or ".." in name.split("/") or "__MACOSX" in name:
                 continue
-            os_, oe = have[name]
-            lib_text = lib_text[:os_] + block + lib_text[oe:]
-            have = {n: (a, b) for n, a, b in top_level_symbols(lib_text)}
-        else:
-            end = lib_text.rstrip().rfind(")")
-            lib_text = lib_text[:end].rstrip() + "\n  " + block + "\n)\n"
-        added.append(name)
-    return lib_text, added, skipped
+            target = os.path.join(dest, *name.split("/"))
+            if info.is_dir():
+                os.makedirs(target, exist_ok=True)
+                continue
+            os.makedirs(os.path.dirname(target), exist_ok=True)
+            with z.open(info) as src, open(target, "wb") as out:
+                shutil.copyfileobj(src, out)
 
 
-def tidy_fields(text):
-    """easyeda2kicad's "LCSC Part" field becomes "LCSC", the name kfab's BOM (and JLCPCB) use."""
-    return re.sub(r'\(property(\s+)"LCSC Part"', r'(property\1"LCSC"', text)
+def find_files(root):
+    found = {"sym": [], "legacy_sym": [], "fp": [], "legacy_fp": [], "model": []}
+    for dirpath, _, files in os.walk(root):
+        for f in files:
+            p = os.path.join(dirpath, f)
+            low = f.lower()
+            if low.endswith(".kicad_sym"):
+                found["sym"].append(p)
+            elif low.endswith(".lib"):
+                with open(p, "rb") as fh:
+                    if fh.read(32).startswith(b"EESchema-LIBRARY"):
+                        found["legacy_sym"].append(p)
+            elif low.endswith(".kicad_mod"):
+                found["fp"].append(p)
+            elif low.endswith(".mod"):
+                found["legacy_fp"].append(p)
+            elif low.endswith(MODEL_EXTS):
+                found["model"].append(p)
+    for v in found.values():
+        v.sort()
+    return found
 
 
-def relink_model(fp_text, models_dir):
-    """Point the footprint's 3D model at ${KICAD_SETUP_LIB}/3d/, preferring the STEP file."""
+def read(path):
+    with io.open(path, encoding="utf-8", errors="replace") as f:
+        return f.read()
+
+
+def write(path, text):
+    with io.open(path, "w", encoding="utf-8", newline="\n") as f:
+        f.write(text)
+
+
+def incoming_symbols(found, work):
+    """The zip's symbols as one text in the installed KiCad's format, or None."""
+    src = None
+    if found["sym"]:
+        src = max(found["sym"], key=lambda p: (file_version(read(p)), len(read(p))))
+    elif found["legacy_sym"]:
+        dest = os.path.join(work, "converted.kicad_sym")
+        if not cli_upgrade("sym", found["legacy_sym"][0], dest):
+            raise Failed("this zip only has a KiCad 5 symbol, which this KiCad can't convert. Download the "
+                         "\"KiCad 6\" (or newer) format instead.")
+        return read(dest)
+    if src is None:
+        return None
+    dest = os.path.join(work, "upgraded.kicad_sym")
+    return read(dest) if cli_upgrade("sym", src, dest) else read(src)
+
+
+def incoming_footprints(found, work):
+    """{name: text} of the zip's footprints."""
+    out = {}
+    for p in found["fp"]:
+        name, text = os.path.splitext(os.path.basename(p))[0], read(p)
+        # zips that carry KiCad 5 and 6+ copies of a footprint: keep the (footprint ...) one over (module ...)
+        if name in out and re.match(r"\s*\(\s*footprint", out[name]) and not re.match(r"\s*\(\s*footprint", text):
+            continue
+        out[name] = text
+    if not out and found["legacy_fp"]:
+        for p in found["legacy_fp"]:
+            dest = os.path.join(work, "converted.pretty")
+            if cli_upgrade("fp", p, dest):
+                for q_ in glob.glob(os.path.join(dest, "*.kicad_mod")):
+                    out[os.path.splitext(os.path.basename(q_))[0]] = read(q_)
+    return out
+
+
+def model_clause(model_rel):
+    return ('  (model %s\n    (offset (xyz 0 0 0))\n    (scale (xyz 1 1 1))\n    (rotate (xyz 0 0 0))\n  )\n'
+            % q("${%s}/3d/%s" % (LIB_VAR, model_rel)))
+
+
+def relink_models(fp_text, models):
+    """Point the footprint's 3D model(s) at ${KICAD_SETUP_LIB}/3d/. `models` maps a stem (lower case) to the
+    file name stored in 3d/, STEP preferred. Adds a model line if the footprint has none."""
+    def pick(path):
+        stem = os.path.splitext(os.path.basename(path.replace("\\", "/")))[0].lower()
+        if stem in models:
+            return models[stem]
+        return next(iter(models.values())) if len(models) == 1 else None
+
+    found = [False]
+
     def repl(m):
-        base = os.path.splitext(os.path.basename(m.group(1).replace("\\", "/")))[0]
-        ext = ".step" if os.path.exists(os.path.join(models_dir, base + ".step")) else ".wrl"
-        return '(model "${%s}/3d/%s%s"' % (LIB_VAR, base, ext)
-    return re.sub(r'\(model\s+"([^"]*)"', repl, fp_text)
+        found[0] = True
+        path = m.group(2) if m.group(2) is not None else m.group(3)
+        name = pick(path)
+        return m.group(1) + q("${%s}/3d/%s" % (LIB_VAR, name)) if name else m.group(0)
+
+    text = re.sub(r'(\(\s*model\s+)(?:"((?:[^"\\]|\\.)*)"|([^\s"()]+))', repl, fp_text)
+    if not found[0] and models:
+        end = text.rstrip().rfind(")")
+        text = text[:end].rstrip() + "\n" + model_clause(sorted(models.values())[0]) + ")\n"
+    return text
+
+
+def safe_name(s):
+    return re.sub(r"[^A-Za-z0-9._+-]+", "_", s).strip("_") or "part"
+
+
+# ---------------------------------------------------------------- datasheets
+
+def fetch(url, dest):
+    req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "application/pdf,*/*"})
+    with urllib.request.urlopen(req, timeout=60) as r, open(dest + ".part", "wb") as out:
+        shutil.copyfileobj(r, out)
+    with open(dest + ".part", "rb") as f:
+        if not f.read(5).startswith(b"%PDF"):
+            os.remove(dest + ".part")
+            raise Failed("%s isn't a PDF (the site may need a browser; the Chrome extension can fetch it)" % url)
+    os.replace(dest + ".part", dest)
+
+
+def store_datasheet(lib_dir, stem, pdf=None, url=None):
+    """Put a datasheet in datasheets/<stem>.pdf from a local file or a URL. Returns the field value."""
+    d = os.path.join(lib_dir, "datasheets")
+    os.makedirs(d, exist_ok=True)
+    dest = os.path.join(d, safe_name(stem) + ".pdf")
+    if pdf:
+        with open(pdf, "rb") as f:
+            if not f.read(5).startswith(b"%PDF"):
+                raise Failed("%s isn't a PDF" % pdf)
+        shutil.copyfile(pdf, dest)
+    elif url:
+        fetch(url, dest)
+    else:
+        return None
+    return "${%s}/datasheets/%s" % (LIB_VAR, os.path.basename(dest))
+
+
+def fetch_missing_datasheets(lib_dir):
+    """For every symbol whose Datasheet is a local ${KICAD_SETUP_LIB}/datasheets/ file that's missing here,
+    download it again from its "Datasheet URL"."""
+    got, failed = [], []
+    for lib in libraries(lib_dir):
+        text = read(os.path.join(lib_dir, lib + ".kicad_sym"))
+        for name, s, e in top_level_symbols(text):
+            block = text[s:e]
+            ds, url = get_property(block, "Datasheet") or "", get_property(block, "Datasheet URL") or ""
+            prefix = "${%s}/datasheets/" % LIB_VAR
+            if ds.startswith(prefix) and url:
+                dest = os.path.join(lib_dir, "datasheets", ds[len(prefix):])
+                if os.path.exists(dest):
+                    continue
+                os.makedirs(os.path.dirname(dest), exist_ok=True)
+                try:
+                    fetch(url, dest)
+                    got.append(name)
+                except Exception as e:  # noqa: BLE001 (report and carry on)
+                    failed.append("%s (%s)" % (name, e))
+    return got, failed
 
 
 # ---------------------------------------------------------------- the import
 
-def easyeda2kicad_main():
-    deps = os.environ.get("KICAD_SETUP_DEPS")
-    if not deps:
-        try:
-            deps = kicadenv.deps_dir(kicadenv.find())
-        except RuntimeError:
-            deps = None
-    if deps and os.path.isdir(deps) and deps not in sys.path:
-        sys.path.insert(0, deps)
-    try:
-        from easyeda2kicad.__main__ import main
-    except ImportError:
-        raise Failed("easyeda2kicad is not installed: rerun the kicad-setup installer "
-                     "(or pip install easyeda2kicad)")
-    return main
-
-
-def convert(ids, stage, lib_sym):
-    """Run easyeda2kicad into a scratch folder whose symbol file has the library's own header, so the
-    symbols come out in the library's file format."""
-    out = os.path.join(stage, LIB_NAME)
-    with io.open(lib_sym, encoding="utf-8") as f:
-        header = lib_header(f.read())
-    with io.open(out + ".kicad_sym", "w", encoding="utf-8", newline="\n") as f:
-        f.write(header)
-    main = easyeda2kicad_main()
-    code = main(["--full", "--overwrite", "--output", out + ".kicad_sym", "--lcsc_id"] + list(ids))
-    return out, code
-
-
-def install_parts(stage_out, lib_dir, overwrite):
-    """Merge a staged easyeda2kicad output into lib_dir. Returns a report dict."""
-    rep = {"symbols": [], "footprints": [], "models": [], "skipped": []}
+def import_part(lib_dir, library=DEFAULT_LIBRARY, zip_path=None, want=PARTS, meta=None,
+                datasheet_file=None, overwrite=False):
+    """Import a vendor zip (and/or a datasheet) into `library`. meta: mpn, manufacturer, datasheet_url,
+    distributor ("DigiKey"/"Mouser"), distributor_pn, description. Returns a report dict."""
+    meta = dict(meta or {})
+    want = set(want)
+    sym_path = os.path.join(lib_dir, library + ".kicad_sym")
+    if not os.path.exists(sym_path):
+        raise Failed("no library called %s (have: %s)" % (library, ", ".join(libraries(lib_dir))))
+    pretty = os.path.join(lib_dir, library + ".pretty")
     models_dir = os.path.join(lib_dir, "3d")
-    os.makedirs(models_dir, exist_ok=True)
-    os.makedirs(os.path.join(lib_dir, LIB_NAME + ".pretty"), exist_ok=True)
+    rep = {"library": library, "symbols": [], "footprints": [], "models": [], "datasheet": None,
+           "kept": [], "notes": []}
 
-    for src in sorted(glob.glob(os.path.join(stage_out + ".3dshapes", "*"))):
-        dest = os.path.join(models_dir, os.path.basename(src))
-        if os.path.exists(dest) and not overwrite:
-            rep["skipped"].append("3d/" + os.path.basename(src))
-            continue
-        shutil.copyfile(src, dest)
-        rep["models"].append(os.path.basename(src))
+    work = tempfile.mkdtemp(prefix="kpart-")
+    try:
+        found = {"sym": [], "legacy_sym": [], "fp": [], "legacy_fp": [], "model": []}
+        if zip_path:
+            if not zipfile.is_zipfile(zip_path):
+                raise Failed("%s isn't a zip file" % zip_path)
+            safe_extract(zip_path, os.path.join(work, "zip"))
+            found = find_files(os.path.join(work, "zip"))
+            if not (found["sym"] or found["legacy_sym"] or found["fp"] or found["legacy_fp"] or found["model"]):
+                raise Failed("no KiCad files in %s. On the download page, pick the KiCad format." %
+                             os.path.basename(zip_path))
 
-    for src in sorted(glob.glob(os.path.join(stage_out + ".pretty", "*.kicad_mod"))):
-        dest = os.path.join(lib_dir, LIB_NAME + ".pretty", os.path.basename(src))
-        if os.path.exists(dest) and not overwrite:
-            rep["skipped"].append(LIB_NAME + ".pretty/" + os.path.basename(src))
-            continue
-        with io.open(src, encoding="utf-8") as f:
-            text = relink_model(tidy_fields(f.read()), models_dir)
-        with io.open(dest, "w", encoding="utf-8", newline="\n") as f:
-            f.write(text)
-        rep["footprints"].append(os.path.basename(src)[:-len(".kicad_mod")])
+        # 3D models: STEP preferred; a clash with a different file of the same name gets the MPN prefixed
+        models = {}
+        if "model" in want and found["model"]:
+            os.makedirs(models_dir, exist_ok=True)
+            by_stem = {}
+            for p in found["model"]:
+                stem = os.path.splitext(os.path.basename(p))[0]
+                by_stem.setdefault(stem, []).append(p)
+            for stem, paths in sorted(by_stem.items()):
+                paths.sort(key=lambda p: os.path.splitext(p)[1].lower() not in (".step", ".stp"))
+                for p in paths:
+                    name = os.path.basename(p)
+                    dest = os.path.join(models_dir, name)
+                    if os.path.exists(dest) and not overwrite:
+                        with open(dest, "rb") as a, open(p, "rb") as b:
+                            same = a.read() == b.read()
+                        if not same:
+                            name = safe_name(meta.get("mpn") or stem) + "_" + name
+                            dest = os.path.join(models_dir, name)
+                    if not os.path.exists(dest) or overwrite:
+                        shutil.copyfile(p, dest)
+                        rep["models"].append(name)
+                    models.setdefault(stem.lower(), name)
 
-    lib_sym = os.path.join(lib_dir, LIB_NAME + ".kicad_sym")
-    with io.open(lib_sym, encoding="utf-8") as f:
-        lib_text = f.read()
-    with io.open(stage_out + ".kicad_sym", encoding="utf-8") as f:
-        new_text = tidy_fields(f.read())
-    merged, added, skipped = merge_symbols(lib_text, new_text, overwrite)
-    if added:
-        with io.open(lib_sym, "w", encoding="utf-8", newline="\n") as f:
-            f.write(merged)
-    rep["symbols"] = added
-    rep["skipped"] += ["symbol " + s for s in skipped]
+        # footprints
+        fp_names = []
+        if "footprint" in want:
+            fps = incoming_footprints(found, work)
+            os.makedirs(pretty, exist_ok=True)
+            for name, text in sorted(fps.items()):
+                dest = os.path.join(pretty, name + ".kicad_mod")
+                fp_names.append(name)
+                if os.path.exists(dest) and not overwrite:
+                    rep["kept"].append("footprint " + name)
+                    continue
+                text = re.sub(r'(\(\s*property\s+"LCSC Part")', '(property "LCSC"', text)
+                write(dest, relink_models(text, models) if models else text)
+                rep["footprints"].append(name)
+        elif "model" in want and models:
+            rep["notes"].append("models stored in 3d/ but not linked: no footprint was imported")
+
+        # datasheet
+        ds_field = None
+        if "datasheet" in want and (datasheet_file or meta.get("datasheet_url")):
+            stem = meta.get("mpn") or os.path.splitext(os.path.basename(datasheet_file or "datasheet"))[0]
+            try:
+                ds_field = store_datasheet(lib_dir, stem, datasheet_file,
+                                           None if datasheet_file else meta.get("datasheet_url"))
+                rep["datasheet"] = os.path.basename(ds_field)
+            except Exception as e:  # noqa: BLE001
+                rep["notes"].append("datasheet not saved: %s" % e)
+                ds_field = None
+
+        # symbol(s)
+        lib_text = read(sym_path)
+        if "symbol" in want:
+            incoming = incoming_symbols(found, work) if zip_path else None
+            if incoming:
+                if file_version(incoming) > file_version(lib_text):
+                    up = os.path.join(work, "library.kicad_sym")
+                    if cli_upgrade("sym", sym_path, up):
+                        lib_text = read(up)
+                for name, s, e in top_level_symbols(incoming):
+                    block = annotate(incoming[s:e], library, fp_names, meta, ds_field)
+                    lib_text, what = merge_symbol(lib_text, name, block, overwrite)
+                    (rep["symbols"] if what != "kept" else rep["kept"]).append(
+                        name if what != "kept" else "symbol " + name)
+            elif zip_path:
+                rep["notes"].append("no symbol in the zip")
+        if ds_field and not rep["symbols"]:
+            # datasheet for a part already in the library: attach it to the symbol with that MPN or name
+            mpn = meta.get("mpn", "")
+            for name, s, e in top_level_symbols(lib_text):
+                block = lib_text[s:e]
+                if mpn and (name == mpn or get_property(block, "MPN") == mpn):
+                    block = set_property(block, "Datasheet", ds_field)
+                    if meta.get("datasheet_url"):
+                        block = set_property(block, "Datasheet URL", meta["datasheet_url"])
+                    lib_text = lib_text[:s] + block + lib_text[e:]
+                    rep["notes"].append("datasheet linked to %s" % name)
+                    break
+        if lib_text != read(sym_path):
+            write(sym_path, lib_text)
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
     return rep
 
 
-def git_commit(lib_dir, ids, rep):
+def annotate(block, library, fp_names, meta, ds_field):
+    """Point the symbol at its footprint in `library` and fill in the part's fields."""
+    if fp_names:
+        current = (get_property(block, "Footprint") or "").split(":")[-1]
+        fp = current if current in fp_names else fp_names[0]
+        block = set_property(block, "Footprint", "%s:%s" % (library, fp))
+    block = re.sub(r'(\(\s*property\s+)"LCSC Part"', r'\1"LCSC"', block)
+    fields = [("MPN", meta.get("mpn")), ("Manufacturer", meta.get("manufacturer"))]
+    if meta.get("distributor") and meta.get("distributor_pn"):
+        fields.append((meta["distributor"], meta["distributor_pn"]))
+    if meta.get("description") and not (get_property(block, "Description") or "").strip():
+        fields.append(("Description", meta["description"]))
+    if ds_field:
+        fields.append(("Datasheet", ds_field))
+    if meta.get("datasheet_url"):
+        fields.append(("Datasheet URL", meta["datasheet_url"]))
+        if not ds_field and (get_property(block, "Datasheet") or "") in ("", "~"):
+            fields.append(("Datasheet", meta["datasheet_url"]))
+    for name, value in fields:
+        if value:
+            block = set_property(block, name, value)
+    return block
+
+
+# ---------------------------------------------------------------- git
+
+def git(lib_dir, ids, push=False):
     repo = os.path.dirname(os.path.abspath(lib_dir))
-    msg = "Add %s to the Personal library" % ", ".join(ids)
-    body = "\n".join(["", "Symbols: " + ", ".join(rep["symbols"]) if rep["symbols"] else "",
-                      "Footprints: " + ", ".join(rep["footprints"]) if rep["footprints"] else ""]).rstrip()
-    subprocess.run(["git", "-C", repo, "add", os.path.relpath(lib_dir, repo)], check=True)
-    r = subprocess.run(["git", "-C", repo, "commit", "-m", msg + ("\n" + body if body.strip() else "")])
-    if r.returncode == 0:
-        print("kpart: committed. Push with: git -C %s push" % repo)
+    if not os.path.isdir(os.path.join(repo, ".git")):
+        return "not a git checkout; nothing committed"
+    subprocess.run(["git", "-C", repo, "add", "-A", os.path.relpath(lib_dir, repo)], check=True)
+    if subprocess.run(["git", "-C", repo, "diff", "--cached", "--quiet"]).returncode == 0:
+        return "nothing to commit"
+    r = subprocess.run(["git", "-C", repo, "commit", "-q", "-m", "Add %s to the library" % ", ".join(ids)],
+                       stdout=subprocess.PIPE, stderr=subprocess.STDOUT, universal_newlines=True)
+    if r.returncode:
+        return "commit failed: " + r.stdout.strip()[-300:]
+    if not push:
+        return "committed (push with: git -C %s push)" % repo
+    r = subprocess.run(["git", "-C", repo, "push", "-q"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                       universal_newlines=True)
+    return "committed and pushed" if r.returncode == 0 else "committed; push failed: " + r.stdout.strip()[-300:]
 
 
-def list_library(lib_dir):
-    with io.open(os.path.join(lib_dir, LIB_NAME + ".kicad_sym"), encoding="utf-8") as f:
-        text = f.read()
-    syms = top_level_symbols(text)
-    fps = sorted(os.path.basename(p)[:-10] for p in glob.glob(os.path.join(lib_dir, LIB_NAME + ".pretty",
-                                                                          "*.kicad_mod")))
-    print("%d symbol(s):" % len(syms))
-    for name, s, e in syms:
-        m = re.search(r'\(property\s+"LCSC"\s+"([^"]*)"', text[s:e])
-        print("  %-40s %s" % (name, m.group(1) if m else ""))
-    print("%d footprint(s):" % len(fps))
-    for fp in fps:
-        print("  " + fp)
+# ---------------------------------------------------------------- command line
+
+def describe(rep):
+    lines = []
+    for kind in ("symbols", "footprints", "models"):
+        if rep[kind]:
+            lines.append("%-10s %s" % (kind, ", ".join(rep[kind])))
+    if rep["datasheet"]:
+        lines.append("%-10s %s" % ("datasheet", rep["datasheet"]))
+    if rep["kept"]:
+        lines.append("already in the library, kept (--overwrite replaces): " + ", ".join(rep["kept"]))
+    lines += rep["notes"]
+    return lines
 
 
 def main(argv=None):
     p = argparse.ArgumentParser(prog="kpart", description=__doc__.split("\n\n")[0],
                                 formatter_class=argparse.RawDescriptionHelpFormatter,
                                 epilog="\n\n".join(__doc__.split("\n\n")[1:]))
-    p.add_argument("ids", nargs="*", metavar="C-NUMBER", help="LCSC part numbers, e.g. C2040")
+    p.add_argument("zip", nargs="?", help="the KiCad zip from Ultra Librarian, SnapMagic or SamacSys")
+    p.add_argument("--library", default=DEFAULT_LIBRARY, help="library to put it in (default: Personal)")
+    p.add_argument("--mpn")
+    p.add_argument("--manufacturer")
+    p.add_argument("--description")
+    p.add_argument("--datasheet", help="datasheet URL or local PDF")
+    p.add_argument("--distributor", choices=("DigiKey", "Mouser"), help="adds a <distributor> part-number field")
+    p.add_argument("--distributor-pn")
+    for part in PARTS:
+        p.add_argument("--no-" + part, action="store_true", help="don't store the " + part)
     p.add_argument("--overwrite", action="store_true", help="replace parts already in the library")
     p.add_argument("--commit", action="store_true", help="git-commit the library change")
-    p.add_argument("--list", action="store_true", help="list the Personal library and exit")
-    p.add_argument("--library", default=os.environ.get("KPART_LIBRARY", DEFAULT_LIB),
-                   help="library folder (default: this repo's library/)")
+    p.add_argument("--push", action="store_true", help="commit and push")
+    p.add_argument("--list", action="store_true", help="list the libraries and their parts")
+    p.add_argument("--new-library", metavar="NAME", help="create (and register in KiCad) a new library")
+    p.add_argument("--datasheets", action="store_true", help="download datasheets missing on this computer")
+    p.add_argument("--lib-dir", default=lib_dir_default(), help="library folder (default: this repo's library/)")
     a = p.parse_args(argv)
-    lib_dir = os.path.abspath(a.library)
+    lib_dir = os.path.abspath(a.lib_dir)
     try:
-        if not os.path.exists(os.path.join(lib_dir, LIB_NAME + ".kicad_sym")):
-            raise Failed("no %s.kicad_sym in %s" % (LIB_NAME, lib_dir))
-        if a.list:
-            list_library(lib_dir)
+        if a.new_library:
+            print("kpart: " + create_library(lib_dir, a.new_library))
             return 0
-        if not a.ids:
-            p.error("give at least one LCSC part number, e.g. kpart C2040")
-        ids = [i.strip().upper() for i in a.ids]
-        bad = [i for i in ids if not LCSC_RE.match(i)]
-        if bad:
-            raise Failed("not LCSC part numbers: %s (they look like C2040)" % ", ".join(bad))
-
-        stage = tempfile.mkdtemp(prefix="kpart-")
-        try:
-            out, code = convert(ids, stage, os.path.join(lib_dir, LIB_NAME + ".kicad_sym"))
-            if not os.path.exists(out + ".kicad_sym") or not glob.glob(os.path.join(out + ".pretty", "*")):
-                raise Failed("easyeda2kicad made nothing (exit %s); check the part numbers and your "
-                             "internet connection" % code)
-            rep = install_parts(out, lib_dir, a.overwrite)
-        finally:
-            shutil.rmtree(stage, ignore_errors=True)
-
-        print()
-        for kind in ("symbols", "footprints", "models"):
-            if rep[kind]:
-                print("kpart: %-10s %s" % (kind, ", ".join(rep[kind])))
-        if rep["skipped"]:
-            print("kpart: already in the library, kept (use --overwrite to replace): " + ", ".join(rep["skipped"]))
-        if code:
-            print("kpart: easyeda2kicad reported a problem with some parts (exit %s); see above" % code)
-        if not (rep["symbols"] or rep["footprints"] or rep["models"]):
-            return 1 if code else 0
-        print("kpart: in KiCad, the parts are in the %s library (reopen the symbol chooser to refresh)." % LIB_NAME)
-        print("kpart: check pin 1, pads and pinout against the datasheet before ordering.")
-        if a.commit:
-            git_commit(lib_dir, ids, rep)
-        else:
-            print("kpart: commit them so your other computers get them: kpart ... --commit, or git commit")
-        return 1 if code else 0
+        if a.list:
+            for lib in libraries(lib_dir):
+                parts = library_parts(lib_dir, lib)
+                print("%s (%d)" % (lib, len(parts)))
+                for part in parts:
+                    print("  %-32s %-24s %s" % (part["name"], part["mpn"], part["footprint"]))
+            return 0
+        if a.datasheets:
+            got, failed = fetch_missing_datasheets(lib_dir)
+            print("kpart: downloaded %d datasheet(s)%s" % (len(got), ": " + ", ".join(got) if got else ""))
+            for f in failed:
+                print("kpart: failed: " + f)
+            return 1 if failed else 0
+        if not a.zip and not a.datasheet:
+            p.error("give a zip to import (or --list, --new-library, --datasheets)")
+        want = [part for part in PARTS if not getattr(a, "no_" + part)]
+        ds = a.datasheet or ""
+        is_url = bool(re.match(r"^https?://", ds))
+        meta = {"mpn": a.mpn, "manufacturer": a.manufacturer, "description": a.description,
+                "distributor": a.distributor, "distributor_pn": a.distributor_pn,
+                "datasheet_url": ds if is_url else None}
+        rep = import_part(lib_dir, a.library, a.zip, want, meta,
+                          datasheet_file=None if is_url or not ds else ds, overwrite=a.overwrite)
+        for line in describe(rep):
+            print("kpart: " + line)
+        if rep["symbols"] or rep["footprints"]:
+            print("kpart: check pin 1, pads and pinout against the datasheet before ordering a board.")
+        if a.commit or a.push:
+            print("kpart: " + git(lib_dir, [a.mpn or os.path.basename(a.zip or "datasheet")], a.push))
+        return 0
     except Failed as e:
         print("kpart: %s" % e, file=sys.stderr)
         return 2

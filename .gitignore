@@ -9,3 +9,7 @@ templates/*/fab/
 *.lck
 fp-info-cache
 *.kicad_prl
+# datasheets are the manufacturers' copyrighted files: keep them local (kpart --datasheets refetches)
+library/datasheets/
+# end-to-end test leftovers
+node_modules/

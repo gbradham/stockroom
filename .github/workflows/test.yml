@@ -51,19 +51,40 @@ jobs:
           head -1 /tmp/fab-jlc/pcbway-2layer_pos.csv | grep -q Designator
       - name: trace-calc
         run: ~/.local/bin/trace-calc 17A --oz 2 --rise 20 --length 60mm --vias
-      - name: kpart imports a real LCSC part (RP2040) into a copy of the library
+      - name: kpart imports Ultra Librarian, SnapMagic and SamacSys style zips (into a copy of the library)
         run: |
           cp -r library /tmp/lib
-          ~/.local/bin/kpart C2040 --library /tmp/lib
-          ~/.local/bin/kpart --list --library /tmp/lib | grep C2040
-          ! grep -q "LCSC Part" /tmp/lib/Personal.kicad_sym
-          grep -q 'KICAD_SETUP_LIB}/3d/' /tmp/lib/Personal.pretty/*.kicad_mod
-          ls /tmp/lib/3d/*.step
-      - name: the imported part passes KiCad's own library checks
+          python3 tests/fixtures/vendor_zips.py /tmp/zips
+          printf '%%PDF-1.4 test\n' > /tmp/ds.pdf
+          for v in snapmagic ultralibrarian samacsys; do
+            ~/.local/bin/kpart /tmp/zips/$v.zip --lib-dir /tmp/lib --overwrite --mpn RP2040 \
+              --manufacturer "Raspberry Pi" --distributor Mouser --distributor-pn 358-SC0914 --datasheet /tmp/ds.pdf
+          done
+          ~/.local/bin/kpart --new-library Power --lib-dir /tmp/lib
+          ~/.local/bin/kpart /tmp/zips/samacsys.zip --lib-dir /tmp/lib --library Power --no-datasheet
+          ~/.local/bin/kpart --list --lib-dir /tmp/lib | tee /tmp/list.txt
+          grep -q 'Personal:QFN50P700X700X90-57N' /tmp/list.txt
+          grep -q 'Power:QFN50P700X700X90-57N' /tmp/list.txt
+          grep -q 'KICAD_SETUP_LIB}/3d/RP2040.stp' /tmp/lib/Personal.pretty/*.kicad_mod
+      - name: the imported parts pass KiCad's own checks (load, upgrade, render)
         run: |
-          kicad-cli sym upgrade /tmp/lib/Personal.kicad_sym -o /tmp/lib/upgraded.kicad_sym
-          kicad-cli fp upgrade /tmp/lib/Personal.pretty -o /tmp/lib/upgraded.pretty
-          ls /tmp/lib/upgraded.pretty/*.kicad_mod
+          for lib in Personal Power; do
+            kicad-cli sym upgrade --force /tmp/lib/$lib.kicad_sym -o /tmp/lib/$lib-check.kicad_sym
+            kicad-cli fp upgrade --force /tmp/lib/$lib.pretty -o /tmp/lib/$lib-check.pretty
+            ls /tmp/lib/$lib-check.pretty/*.kicad_mod
+            kicad-cli sym export svg /tmp/lib/$lib.kicad_sym -o /tmp/lib/svg-$lib
+            ls /tmp/lib/svg-$lib/*.svg
+          done
+          grep -c '"MPN"' /tmp/lib/Personal-check.kicad_sym
+      - name: KiCad 5 symbol conversion (informational; tells us whether old-format zips work)
+        continue-on-error: true
+        run: |
+          mkdir -p /tmp/k5 && cd /tmp/k5
+          printf 'EESchema-LIBRARY Version 2.4\n#encoding utf-8\nDEF OLD U 0 40 Y Y 1 F N\nF0 "U" 0 200 50 H V C CNN\nF1 "OLD" 0 -200 50 H V C CNN\nF2 "" 0 0 50 H I C CNN\nF3 "" 0 0 50 H I C CNN\nDRAW\nS -100 100 100 -100 0 1 0 N\nX A 1 -200 0 100 R 50 50 1 1 I\nENDDRAW\nENDDEF\n#End Library\n' > OLD.lib
+          python3 -c "import zipfile; z=zipfile.ZipFile('old.zip','w'); z.write('OLD.lib')"
+          cp -r $GITHUB_WORKSPACE/library /tmp/k5/lib
+          ~/.local/bin/kpart old.zip --lib-dir /tmp/k5/lib --no-datasheet
+          ~/.local/bin/kpart --list --lib-dir /tmp/k5/lib | grep OLD
       - name: uninstall
         run: KICAD_SETUP_NO_KICAD=1 sh install.sh --uninstall
       - uses: actions/upload-artifact@v4
@@ -96,7 +117,39 @@ jobs:
         shell: pwsh
         run: |
           Copy-Item -Recurse library "$env:RUNNER_TEMP\lib"
-          & "$env:LOCALAPPDATA\kicad-setup\bin\kpart.cmd" C2040 --library "$env:RUNNER_TEMP\lib"
+          python tests\fixtures\vendor_zips.py "$env:RUNNER_TEMP\zips"
+          & "$env:LOCALAPPDATA\kicad-setup\bin\kpart.cmd" "$env:RUNNER_TEMP\zips\ultralibrarian.zip" --lib-dir "$env:RUNNER_TEMP\lib" --mpn RP2040
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          $list = & "$env:LOCALAPPDATA\kicad-setup\bin\kpart.cmd" --list --library "$env:RUNNER_TEMP\lib" | Out-String
-          if ($list -notmatch 'C2040') { throw "C2040 missing from kpart --list:`n$list" }
+          $list = & "$env:LOCALAPPDATA\kicad-setup\bin\kpart.cmd" --list --lib-dir "$env:RUNNER_TEMP\lib" | Out-String
+          if ($list -notmatch 'Personal:QFN50P700X700X90-57N') { throw "part missing from kpart --list:`n$list" }
+      - name: browser helper registered for Chrome and Edge
+        shell: pwsh
+        run: |
+          $m = (Get-ItemProperty 'HKCU:\Software\Google\Chrome\NativeMessagingHosts\com.gbradham.kicad_setup').'(default)'
+          Get-Content $m
+          if (-not (Test-Path ((Get-Content $m | ConvertFrom-Json).path))) { throw "helper launcher missing" }
+          Get-ItemProperty 'HKCU:\Software\Microsoft\Edge\NativeMessagingHosts\com.gbradham.kicad_setup' | Out-Null
+
+  extension:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Playwright with Chromium
+        run: |
+          npm install --no-save playwright@1.63.0
+          npx playwright install --with-deps chromium
+      - name: extension end to end (stand-in DigiKey, Mouser and SnapMagic pages, real helper)
+        run: |
+          mkdir -p /tmp/shots
+          node tests/e2e/extension.test.js --screenshots /tmp/shots
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: popup-screenshots
+          path: /tmp/shots

@@ -1,123 +1,254 @@
-"""kpart's merge into the Personal library, tested on output shaped like easyeda2kicad's (no network)."""
+"""kpart: importing vendor zips into a library, datasheets, new libraries (no network, no KiCad needed)."""
 import io
 import os
 import shutil
 import sys
 import tempfile
 import unittest
+import zipfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, os.path.join(ROOT, "tools"))
+sys.path[:0] = [os.path.join(ROOT, "tools"), os.path.join(ROOT, "tests", "fixtures")]
 
 import kpart  # noqa: E402
+import vendor_zips  # noqa: E402
 
-HEADER = '(kicad_symbol_lib\n  (version 20231120)\n  (generator "kicad_symbol_editor")\n  (generator_version "8.0")\n)\n'
-
-
-def symbol(name, lcsc, fp):
-    return ('(symbol "%s"\n    (in_bom yes)\n    (property "Reference" "U" (at 0 0 0))\n'
-            '    (property "Footprint" "Personal:%s" (at 0 0 0) (effects (font (size 1.27 1.27)) hide))\n'
-            '    (property "LCSC Part" "%s" (at 0 0 0))\n'
-            '    (property "Description" "has (parens) and \\"quotes\\"" (at 0 0 0))\n'
-            '    (symbol "%s_0_1" (rectangle (start -5 5) (end 5 -5)))\n'
-            '    (symbol "%s_1_1" (pin input line (at -7.62 0 0) (length 2.54) (name "A") (number "1")))\n'
-            '  )' % (name, fp, lcsc, name, name))
-
-
-def footprint(name, model_path):
-    return ('(footprint "%s"\n  (layer "F.Cu")\n  (property "LCSC Part" "C1")\n'
-            '  (pad "1" smd rect (at 0 0) (size 1 1) (layers "F.Cu"))\n'
-            '  (model "%s"\n    (offset (xyz 0 0 0))\n  )\n)\n' % (name, model_path))
+META = {"mpn": "RP2040", "manufacturer": "Raspberry Pi", "distributor": "DigiKey",
+        "distributor_pn": "2648-RP2040TR13CT-ND", "datasheet_url": "https://example.com/rp2040.pdf"}
 
 
 class KPart(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.mkdtemp()
         self.lib = os.path.join(self.tmp, "library")
-        os.makedirs(os.path.join(self.lib, "Personal.pretty"))
-        self.write(os.path.join(self.lib, "Personal.kicad_sym"), HEADER)
+        shutil.copytree(os.path.join(ROOT, "library"), self.lib)
+        self.zips = vendor_zips.make(os.path.join(self.tmp, "zips"))
+        self.pdf = os.path.join(self.tmp, "ds.pdf")
+        with open(self.pdf, "wb") as f:
+            f.write(b"%PDF-1.4 test\n")
+        kpart._kicad[:] = [None]   # don't depend on an installed kicad-cli here
 
     def tearDown(self):
+        kpart._kicad[:] = []
         shutil.rmtree(self.tmp)
 
-    def write(self, path, text):
-        os.makedirs(os.path.dirname(path), exist_ok=True)
-        with io.open(path, "w", encoding="utf-8") as f:
-            f.write(text)
-
-    def read(self, path):
-        with io.open(path, encoding="utf-8") as f:
+    def read(self, *p):
+        with io.open(os.path.join(self.lib, *p), encoding="utf-8") as f:
             return f.read()
 
-    def stage(self, name="RP2040", lcsc="C2040", fp="LQFN-56", models=(".step", ".wrl")):
-        """A folder shaped like easyeda2kicad --full --output <stage>/Personal.kicad_sym makes."""
-        out = os.path.join(self.tmp, "stage-" + name, "Personal")
-        self.write(out + ".kicad_sym", HEADER[:-2] + "\n  " + symbol(name, lcsc, fp) + "\n)\n")
-        self.write(os.path.join(out + ".pretty", fp + ".kicad_mod"),
-                   footprint(fp, "C:/Users/x/AppData/Temp/kpart-1/Personal.3dshapes/%s.wrl" % fp))
-        for ext in models:
-            self.write(os.path.join(out + ".3dshapes", fp + ext), "model")
-        return out
+    def imp(self, vendor, **kw):
+        args = dict(meta=META, datasheet_file=self.pdf)
+        args.update(kw)
+        return kpart.import_part(self.lib, kw.pop("library", "Personal"), self.zips[vendor],
+                                 **{k: v for k, v in args.items() if k != "library"})
 
-    def test_symbols_parser_ignores_nested_symbols_and_strings(self):
-        text = HEADER[:-2] + "\n  " + symbol("A", "C1", "F") + "\n  " + symbol("B", "C2", "G") + "\n)\n"
-        self.assertEqual([n for n, _, _ in kpart.top_level_symbols(text)], ["A", "B"])
-        self.assertEqual(kpart.lib_header(text).strip(), HEADER.strip())
-
-    def test_install_merges_everything(self):
-        rep = kpart.install_parts(self.stage(), self.lib, overwrite=False)
-        self.assertEqual(rep["symbols"], ["RP2040"])
-        self.assertEqual(rep["footprints"], ["LQFN-56"])
-        self.assertEqual(sorted(rep["models"]), ["LQFN-56.step", "LQFN-56.wrl"])
-        sym = self.read(os.path.join(self.lib, "Personal.kicad_sym"))
-        self.assertIn('(property "LCSC" "C2040"', sym)
-        self.assertNotIn("LCSC Part", sym)
-        self.assertIn('"Personal:LQFN-56"', sym)
+    def check_imported(self, model):
+        sym = self.read("Personal.kicad_sym")
+        syms = kpart.top_level_symbols(sym)
+        self.assertEqual([n for n, _, _ in syms], ["RP2040"])
+        block = sym[syms[0][1]:syms[0][2]]
+        self.assertEqual(kpart.get_property(block, "Footprint"), "Personal:QFN50P700X700X90-57N")
+        self.assertEqual(kpart.get_property(block, "MPN"), "RP2040")
+        self.assertEqual(kpart.get_property(block, "Manufacturer"), "Raspberry Pi")
+        self.assertEqual(kpart.get_property(block, "DigiKey"), "2648-RP2040TR13CT-ND")
+        self.assertEqual(kpart.get_property(block, "Datasheet"), "${KICAD_SETUP_LIB}/datasheets/RP2040.pdf")
+        self.assertEqual(kpart.get_property(block, "Datasheet URL"), "https://example.com/rp2040.pdf")
         self.assertTrue(sym.startswith("(kicad_symbol_lib") and sym.rstrip().endswith(")"))
-        self.assertEqual(len(kpart.top_level_symbols(sym)), 1)
-        fp = self.read(os.path.join(self.lib, "Personal.pretty", "LQFN-56.kicad_mod"))
-        self.assertIn('(model "${KICAD_SETUP_LIB}/3d/LQFN-56.step"', fp)
-        self.assertTrue(os.path.exists(os.path.join(self.lib, "3d", "LQFN-56.step")))
+        fp = self.read("Personal.pretty", "QFN50P700X700X90-57N.kicad_mod")
+        self.assertIn('(model "${KICAD_SETUP_LIB}/3d/%s"' % model, fp)
+        self.assertEqual(fp.count("(model"), 1)
+        self.assertTrue(os.path.exists(os.path.join(self.lib, "3d", model)))
+        self.assertTrue(os.path.exists(os.path.join(self.lib, "datasheets", "RP2040.pdf")))
 
-    def test_wrl_only_model(self):
-        kpart.install_parts(self.stage(models=(".wrl",)), self.lib, overwrite=False)
-        fp = self.read(os.path.join(self.lib, "Personal.pretty", "LQFN-56.kicad_mod"))
-        self.assertIn('(model "${KICAD_SETUP_LIB}/3d/LQFN-56.wrl"', fp)
-
-    def test_second_part_is_appended(self):
-        kpart.install_parts(self.stage(), self.lib, overwrite=False)
-        kpart.install_parts(self.stage("ESP32", "C82899", "QFN-48"), self.lib, overwrite=False)
-        sym = self.read(os.path.join(self.lib, "Personal.kicad_sym"))
-        self.assertEqual([n for n, _, _ in kpart.top_level_symbols(sym)], ["RP2040", "ESP32"])
-
-    def test_existing_part_is_kept_unless_overwrite(self):
-        kpart.install_parts(self.stage(), self.lib, overwrite=False)
-        sym_path = os.path.join(self.lib, "Personal.kicad_sym")
-        self.write(sym_path, self.read(sym_path).replace('"C2040"', '"EDITED"'))
-        rep = kpart.install_parts(self.stage(), self.lib, overwrite=False)
-        self.assertEqual(rep["symbols"], [])
-        self.assertIn("symbol RP2040", rep["skipped"])
-        self.assertIn('"EDITED"', self.read(sym_path))
-        rep = kpart.install_parts(self.stage(), self.lib, overwrite=True)
+    def test_snapmagic(self):
+        rep = self.imp("snapmagic")
         self.assertEqual(rep["symbols"], ["RP2040"])
-        text = self.read(sym_path)
-        self.assertIn('"C2040"', text)
-        self.assertNotIn('"EDITED"', text)
-        self.assertEqual(len(kpart.top_level_symbols(text)), 1)
+        self.check_imported("RP2040.step")
 
-    def test_rejects_bad_ids(self):
-        self.assertEqual(kpart.main(["2040", "--library", self.lib]), 2)
+    def test_ultralibrarian_prefers_kicad6_footprint_and_adds_model(self):
+        self.imp("ultralibrarian")
+        self.check_imported("RP2040.step")
+        self.assertIn("(footprint", self.read("Personal.pretty", "QFN50P700X700X90-57N.kicad_mod"))
 
-    def test_multiline_fields_as_easyeda2kicad_writes_them(self):
-        text = '(symbol "X"\n    (property\n      "LCSC Part"\n      "C2040"\n      (at 0 0 0)\n    )\n  )'
-        out = kpart.tidy_fields(text)
-        self.assertIn('(property\n      "LCSC"\n      "C2040"', out)
-        self.assertNotIn("LCSC Part", out)
+    def test_samacsys(self):
+        self.imp("samacsys")
+        self.check_imported("RP2040.stp")
 
-    def test_list(self):
-        kpart.install_parts(self.stage(), self.lib, overwrite=False)
-        self.assertEqual(kpart.main(["--list", "--library", self.lib]), 0)
+    def test_new_fields_are_hidden_and_in_the_file_format(self):
+        self.imp("snapmagic")
+        block = self.read("Personal.kicad_sym")
+        for name, s, e in kpart.properties(block[block.index('(symbol "RP2040"'):]):
+            if name in ("MPN", "DigiKey", "Datasheet URL"):
+                prop = block[block.index('(symbol "RP2040"'):][s:e]
+                self.assertIn("hide", prop)
+                self.assertNotIn("(id ", prop)
+
+    def test_choose_what_to_store(self):
+        rep = self.imp("snapmagic", want=("symbol", "datasheet"))
+        self.assertEqual(rep["footprints"], [])
+        self.assertEqual(rep["models"], [])
+        self.assertFalse(os.listdir(os.path.join(self.lib, "Personal.pretty")) != [".gitkeep"])
+        self.assertIn('"RP2040"', self.read("Personal.kicad_sym"))
+
+    def test_existing_part_kept_unless_overwrite(self):
+        self.imp("snapmagic")
+        path = os.path.join(self.lib, "Personal.kicad_sym")
+        text = self.read("Personal.kicad_sym").replace('"Raspberry Pi"', '"EDITED"')
+        with io.open(path, "w", encoding="utf-8") as f:
+            f.write(text)
+        rep = self.imp("samacsys")
+        self.assertIn("symbol RP2040", rep["kept"])
+        self.assertIn('"EDITED"', self.read("Personal.kicad_sym"))
+        self.imp("samacsys", overwrite=True)
+        self.assertNotIn('"EDITED"', self.read("Personal.kicad_sym"))
+        self.assertEqual(len(kpart.top_level_symbols(self.read("Personal.kicad_sym"))), 1)
+
+    def test_model_name_clash_keeps_both(self):
+        self.imp("snapmagic")
+        os.makedirs(os.path.join(self.tmp, "z2"))
+        other = os.path.join(self.tmp, "z2", "other.zip")
+        with zipfile.ZipFile(self.zips["snapmagic"]) as src, zipfile.ZipFile(other, "w") as dst:
+            for n in src.namelist():
+                data = src.read(n)
+                dst.writestr(n, data + b"\n/* different */" if n.endswith(".step") else data)
+        meta = dict(META, mpn="RP2040B")
+        rep = kpart.import_part(self.lib, "Personal", other, meta=meta)
+        self.assertIn("RP2040B_RP2040.step", rep["models"])
+
+    def test_new_library(self):
+        kpart.create_library(self.lib, "Power", register=False)
+        self.assertIn("Power", kpart.libraries(self.lib))
+        self.imp("samacsys", library="Power")
+        self.assertIn('"Power:QFN50P700X700X90-57N"', self.read("Power.kicad_sym"))
+        with self.assertRaises(kpart.Failed):
+            kpart.create_library(self.lib, "Power", register=False)
+        with self.assertRaises(kpart.Failed):
+            kpart.create_library(self.lib, "../evil", register=False)
+
+    def test_datasheet_only_links_existing_part(self):
+        self.imp("snapmagic", want=("symbol",))
+        other = os.path.join(self.tmp, "other.pdf")
+        with open(other, "wb") as f:
+            f.write(b"%PDF-1.7 new\n")
+        rep = kpart.import_part(self.lib, "Personal", None, want=("datasheet",), meta=META, datasheet_file=other)
+        self.assertEqual(rep["datasheet"], "RP2040.pdf")
+        self.assertIn("${KICAD_SETUP_LIB}/datasheets/RP2040.pdf", self.read("Personal.kicad_sym"))
+
+    def test_not_a_pdf(self):
+        bad = os.path.join(self.tmp, "x.pdf")
+        with open(bad, "wb") as f:
+            f.write(b"<html>login</html>")
+        rep = self.imp("snapmagic", datasheet_file=bad)
+        self.assertTrue(any("isn't a PDF" in n for n in rep["notes"]))
+        self.assertIn("https://example.com/rp2040.pdf", self.read("Personal.kicad_sym"))
+
+    def test_zip_with_no_kicad_files(self):
+        z = os.path.join(self.tmp, "altium.zip")
+        with zipfile.ZipFile(z, "w") as f:
+            f.writestr("RP2040.PcbLib", "x")
+        with self.assertRaises(kpart.Failed):
+            kpart.import_part(self.lib, "Personal", z)
+
+    def test_zip_slip_is_ignored(self):
+        z = os.path.join(self.tmp, "evil.zip")
+        with zipfile.ZipFile(z, "w") as f:
+            f.writestr("../../escape.kicad_mod", "(footprint x)")
+        with self.assertRaises(kpart.Failed):
+            kpart.import_part(self.lib, "Personal", z)
+        self.assertFalse(os.path.exists(os.path.join(self.tmp, "escape.kicad_mod")))
+
+    def test_cli_list_and_import(self):
+        self.assertEqual(kpart.main([self.zips["samacsys"], "--lib-dir", self.lib, "--mpn", "RP2040"]), 0)
+        self.assertEqual(kpart.main(["--list", "--lib-dir", self.lib]), 0)
+        self.assertEqual(kpart.main(["nothere.zip", "--lib-dir", self.lib]), 2)
 
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Browser(unittest.TestCase):
+    def test_installer_extension_id_matches_the_manifest_key(self):
+        import base64
+        import hashlib
+        import json
+        sys.path.insert(0, os.path.join(ROOT, "setup"))
+        import install
+        with io.open(os.path.join(ROOT, "browser", "extension", "manifest.json"), encoding="utf-8") as f:
+            key = json.load(f)["key"]
+        digest = hashlib.sha256(base64.b64decode(key)).hexdigest()[:32]
+        ext_id = "".join(chr(ord("a") + int(c, 16)) for c in digest)
+        self.assertEqual(install.EXTENSION_ID, ext_id)
+
+    def test_helper_protocol(self):
+        import json
+        import struct
+        import subprocess
+        tmp = tempfile.mkdtemp()
+        try:
+            lib = os.path.join(tmp, "library")
+            shutil.copytree(os.path.join(ROOT, "library"), lib)
+            zips = vendor_zips.make(os.path.join(tmp, "zips"))
+            msgs = [{"cmd": "hello"},
+                    {"cmd": "import", "zip": zips["snapmagic"], "library": "Personal",
+                     "want": ["symbol", "footprint"], "meta": {"mpn": "RP2040", "distributor": "Evil"}},
+                    {"cmd": "import", "zip": os.path.join(tmp, "missing.zip")},
+                    {"cmd": "nope"}]
+            data = b"".join(struct.pack("=I", len(b)) + b for b in (json.dumps(m).encode() for m in msgs))
+            env = dict(os.environ, KPART_LIB_DIR=lib, HOME=tmp, LOCALAPPDATA=tmp)
+            r = subprocess.run([sys.executable, os.path.join(ROOT, "tools", "kpart_host.py"), "chrome-extension://x/"],
+                               input=data, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env, timeout=120)
+            out, replies = r.stdout, []
+            while out:
+                n = struct.unpack("=I", out[:4])[0]
+                replies.append(json.loads(out[4:4 + n]))
+                out = out[4 + n:]
+            self.assertEqual(len(replies), 4, r.stderr.decode())
+            self.assertTrue(replies[0]["ok"])
+            self.assertEqual([lib_["name"] for lib_ in replies[0]["libraries"]], ["Personal"])
+            self.assertTrue(replies[1]["ok"], replies[1])
+            self.assertEqual(replies[1]["symbols"], ["RP2040"])
+            self.assertNotIn('"Evil"', io.open(os.path.join(lib, "Personal.kicad_sym"), encoding="utf-8").read())
+            self.assertFalse(replies[2]["ok"])
+            self.assertIn("not found", replies[2]["error"])
+            self.assertFalse(replies[3]["ok"])
+        finally:
+            shutil.rmtree(tmp)
+
+    def test_installer_registers_helper(self):
+        if sys.platform == "win32":
+            self.skipTest("registry; covered by the Windows CI job")
+        import json
+        sys.path.insert(0, os.path.join(ROOT, "setup"))
+        import install
+        tmp = tempfile.mkdtemp()
+        old = dict(os.environ)
+        try:
+            os.environ.update(HOME=tmp, XDG_CONFIG_HOME=os.path.join(tmp, ".config"),
+                              XDG_DATA_HOME=os.path.join(tmp, ".local", "share"))
+            os.makedirs(os.path.join(tmp, ".config", "google-chrome"))
+
+            class K:
+                python, major, version, cli = sys.executable, 10, (10, 0, 0), "kicad-cli"
+            ctx = install.Ctx(K(), dry=False)
+            ctx.say = lambda m: None
+            install.step_browser(ctx)
+            found = glob_manifests(tmp)
+            self.assertTrue(found)
+            with io.open(found[0], encoding="utf-8") as f:
+                m = json.load(f)
+            self.assertEqual(m["name"], install.HOST_NAME)
+            self.assertEqual(m["allowed_origins"], ["chrome-extension://%s/" % install.EXTENSION_ID])
+            self.assertTrue(os.access(m["path"], os.X_OK))
+            install.unstep_browser(ctx)
+            self.assertFalse(glob_manifests(tmp))
+        finally:
+            os.environ.clear()
+            os.environ.update(old)
+            shutil.rmtree(tmp)
+
+
+def glob_manifests(root):
+    import glob
+    return glob.glob(os.path.join(root, ".config", "*", "NativeMessagingHosts", "*.json")) + \
+        glob.glob(os.path.join(root, "Library", "Application Support", "*", "*", "NativeMessagingHosts", "*.json"))

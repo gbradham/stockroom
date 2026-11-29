@@ -7,6 +7,8 @@ Your own symbols, footprints and 3D models, in git so every computer has the sam
 | `Personal.kicad_sym` | symbols | the **Personal** symbol library |
 | `Personal.pretty/` | footprints, one `.kicad_mod` each | the **Personal** footprint library |
 | `3d/` | STEP / WRL models for those footprints | `${KICAD_SETUP_LIB}/3d/<file>.step` |
+| `<Other>.kicad_sym`, `<Other>.pretty/` | more libraries (`kpart --new-library`, or *New library…* in the button) | the **<Other>** libraries |
+| `datasheets/` | PDFs, not committed (`kpart --datasheets` re-downloads them) | `${KICAD_SETUP_LIB}/datasheets/<file>.pdf` |
 
 The installer registers both libraries in KiCad's global tables through the `${KICAD_SETUP_LIB}` path
 variable (Preferences > Configure Paths), which points here. Clone this repo somewhere else and run the
@@ -16,7 +18,8 @@ installer again: the variable moves with it.
 `${KICAD_SETUP_LIB}/3d/MyPart.step`, never an absolute path, or the model goes missing on the next computer
 (and in `kfab`'s STEP export, which your mechanical CAD reads).
 
-**Adding parts from LCSC:** `kpart C2040` (any LCSC part number) does all of this for you; add `--commit`.
+**Adding parts from DigiKey or Mouser:** the *Add to KiCad* toolbar button (or `kpart <zip>`) does all of this for
+you, including the 3D model path. See the main README.
 
 **Adding parts by hand:** draw them in KiCad's symbol and footprint editors, choosing the Personal library when you
 save, then commit. For parts from a supplier (SnapEDA, Ultra Librarian, Mouser/Digikey's Samacsys), import
