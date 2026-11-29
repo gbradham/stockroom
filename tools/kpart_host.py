@@ -2,7 +2,7 @@
 """The local helper behind the "Add to Stockroom" Chrome extension (Chrome's native messaging).
 
 Chrome starts it when the extension sends a message and talks JSON over stdin/stdout, each message prefixed
-with its length (4 bytes, native byte order). Only the kicad-setup extension may start it: the installer
+with its length (4 bytes, native byte order). Only the Stockroom extension may start it: the installer
 registers it with that extension's ID as the one allowed origin.
 
 Requests ({"cmd": ...}) and replies ({"ok": true, ...} or {"ok": false, "error": "..."}):
@@ -12,7 +12,7 @@ Requests ({"cmd": ...}) and replies ({"ok": true, ...} or {"ok": false, "error":
     import       zip?, datasheet_file?, library, want[], meta{}, overwrite, commit, push
                                             -> what was stored (kpart.import_part's report) and the git result
 
-Logs to <kicad-setup home>/host.log. Plain Python 3.6+, no packages.
+Logs to <Stockroom home>/host.log. Plain Python 3.6+, no packages.
 """
 import json
 import os
@@ -26,7 +26,7 @@ import kicadenv  # noqa: E402
 import kpart  # noqa: E402
 
 VERSION = 1
-NAME = "com.gbradham.kicad_setup"
+NAME = "com.gbradham.stockroom"
 MAX_MESSAGE = 1024 * 1024
 
 

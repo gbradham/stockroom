@@ -69,9 +69,28 @@ def _commit_all(lib_dir, message):
 # ---------------------------------------------------------------- moving parts from earlier versions
 
 def _rewrite_paths(text):
-    text = text.replace("${KICAD_SETUP_LIB}/3d/", "${KICAD_SETUP_LIB}/%s/" % kicadenv.MODELS)
-    text = text.replace("${KICAD_SETUP_DATASHEETS}/", "${KICAD_SETUP_LIB}/%s/" % kicadenv.DATASHEETS)
-    return text.replace("${KICAD_SETUP_LIB}/datasheets/", "${KICAD_SETUP_LIB}/%s/" % kicadenv.DATASHEETS)
+    """Paths written by earlier versions (when this tool was kicad-setup) in today's form."""
+    text = text.replace("${KICAD_SETUP_LIB}/", "${STOCKROOM_LIB}/")
+    text = text.replace("${STOCKROOM_LIB}/3d/", "${STOCKROOM_LIB}/%s/" % kicadenv.MODELS)
+    text = text.replace("${KICAD_SETUP_DATASHEETS}/", "${STOCKROOM_LIB}/%s/" % kicadenv.DATASHEETS)
+    return text.replace("${STOCKROOM_LIB}/datasheets/", "${STOCKROOM_LIB}/%s/" % kicadenv.DATASHEETS)
+
+
+def upgrade_paths(lib_dir, say):
+    """Rewrite older path variables inside the Stockroom's own symbol and footprint files."""
+    changed = 0
+    files = glob.glob(os.path.join(lib_dir, kicadenv.SYMBOLS, "*.kicad_sym")) + \
+        glob.glob(os.path.join(lib_dir, kicadenv.FOOTPRINTS, "*.pretty", "*.kicad_mod"))
+    for path in files:
+        with io.open(path, encoding="utf-8", errors="replace") as f:
+            text = f.read()
+        new = _rewrite_paths(text)
+        if new != text:
+            kpart.write(path, new)
+            changed += 1
+    if changed:
+        say("updated the paths in %d Stockroom file(s) to ${STOCKROOM_LIB}" % changed)
+    return changed
 
 
 def _copy_tree_files(src_dir, dest_dir, rewrite=False):
@@ -254,9 +273,9 @@ def migrate_from(src, lib_dir, say):
 
 def ask_repo_url():
     """Ask once, on the terminal (even when the installer arrives through curl | sh). None if no terminal."""
-    prompt = ("\nSync your Stockroom (parts library) with your own PRIVATE git repo, so your other computers get\n"
-              "your parts? Create an empty private repo (e.g. github.com/new, name it stockroom), paste its URL\n"
-              "here, or press Enter to skip: ")
+    prompt = ("\nSync your parts library (Documents/Stockroom) with a git repo of your own, so your other computers\n"
+              "get your parts? Create an empty PRIVATE repo named stockroom_<your username> (github.com/new),\n"
+              "then paste its URL or <username>/stockroom_<username> here, or press Enter to skip: ")
     try:
         if os.name != "nt" and os.path.exists("/dev/tty"):
             with open("/dev/tty", "r+") as tty:
@@ -270,6 +289,14 @@ def ask_repo_url():
     return None
 
 
+def normalize_url(url):
+    """"you/stockroom_you" (GitHub shorthand) -> https://github.com/you/stockroom_you.git; others unchanged."""
+    url = (url or "").strip()
+    if re.match(r"^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$", url):
+        return "https://github.com/%s.git" % url
+    return url
+
+
 def setup(lib_dir, url, say, notes, interactive=True):
     """The whole Stockroom step. url: a repo URL, "none" to skip syncing, or None to ask (once)."""
     skip_mark = os.path.join(kicadenv.setup_home(), SKIP_MARK)
@@ -281,6 +308,7 @@ def setup(lib_dir, url, say, notes, interactive=True):
             open(skip_mark, "w").close()
             notes.append("Stockroom sync skipped; to add it later rerun the installer with "
                          "--library-repo <url of your private repo>.")
+    url = normalize_url(url) if url else url
     if url and url.lower() != "none":
         if not have_git():
             raise SyncError("syncing needs git; install it and rerun")
@@ -300,10 +328,11 @@ def setup(lib_dir, url, say, notes, interactive=True):
     if made:
         say("created the Stockroom in %s (%s)" % (lib_dir, ", ".join(made)))
     moved = migrate(lib_dir, say)
+    moved = upgrade_paths(lib_dir, say) or moved
     if have_git():
         if not os.path.isdir(os.path.join(lib_dir, ".git")):
             git(lib_dir, "init", "-q")
             git(lib_dir, "branch", "-M", "main")
-        _commit_all(lib_dir, "Parts moved from an earlier kicad-setup" if moved else "Stockroom")
+        _commit_all(lib_dir, "Parts moved from an earlier stockroom" if moved else "Stockroom")
         if current_remote(lib_dir) and (moved or made):
             git(lib_dir, "push", "-q")

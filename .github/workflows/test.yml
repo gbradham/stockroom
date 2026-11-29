@@ -1,4 +1,4 @@
-# Tests kicad-setup itself: unit tests, then the installer and kfab end to end on real KiCad installs.
+# Tests Stockroom itself: unit tests, then the installer and kfab end to end on real KiCad installs.
 name: test
 
 on:
@@ -31,13 +31,13 @@ jobs:
       - name: pip for KiCad's Python
         run: apt-get update -qq && apt-get install -y -qq python3-pip >/dev/null
       - name: install.sh
-        run: KICAD_SETUP_NO_KICAD=1 sh install.sh --no-input
+        run: STOCKROOM_NO_KICAD=1 sh install.sh --no-input
       - name: plugin loader is valid, and its plugins import beside pcbnew
         # registering toolbar buttons needs a running KiCad window (KiCad aborts otherwise),
         # so this imports the plugin modules without registering them
         run: |
-          python3 -m py_compile ~/.local/share/kicad/*/scripting/plugins/kicad_setup_plugins/__init__.py
-          INTERACTIVE_HTML_BOM_CLI_MODE=1 python3 -c "import sys, glob, os; sys.path += glob.glob(os.path.expanduser('~/.local/share/kicad-setup/deps/*')); import pcbnew, InteractiveHtmlBom.ecad.kicad, kikit.actionPlugins.panelize"
+          python3 -m py_compile ~/.local/share/kicad/*/scripting/plugins/stockroom_plugins/__init__.py
+          INTERACTIVE_HTML_BOM_CLI_MODE=1 python3 -c "import sys, glob, os; sys.path += glob.glob(os.path.expanduser('~/.local/share/stockroom/deps/*')); import pcbnew, InteractiveHtmlBom.ecad.kicad, kikit.actionPlugins.panelize"
       - name: kfab on the template (PCBWay)
         run: ~/.local/bin/kfab templates/pcbway-2layer -o /tmp/fab
       - name: kfab on the template (JLCPCB)
@@ -66,7 +66,7 @@ jobs:
           ~/.local/bin/kpart --list --lib-dir /tmp/lib | tee /tmp/list.txt
           grep -q 'Personal:QFN50P700X700X90-57N' /tmp/list.txt
           grep -q 'Power:QFN50P700X700X90-57N' /tmp/list.txt
-          grep -q 'KICAD_SETUP_LIB}/3D Models/RP2040.stp' /tmp/lib/Footprints/Personal.pretty/*.kicad_mod
+          grep -q 'STOCKROOM_LIB}/3D Models/RP2040.stp' /tmp/lib/Footprints/Personal.pretty/*.kicad_mod
       - name: the imported parts pass KiCad's own checks (load, upgrade, render)
         run: |
           for lib in Personal Power; do
@@ -87,7 +87,7 @@ jobs:
           ~/.local/bin/kpart old.zip --lib-dir /tmp/k5/lib --no-datasheet
           ~/.local/bin/kpart --list --lib-dir /tmp/k5/lib | grep OLD
       - name: uninstall
-        run: KICAD_SETUP_NO_KICAD=1 sh install.sh --uninstall
+        run: STOCKROOM_NO_KICAD=1 sh install.sh --uninstall
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -106,31 +106,31 @@ jobs:
       - name: kfab on the template
         shell: pwsh
         run: |
-          & "$env:LOCALAPPDATA\kicad-setup\bin\kfab.cmd" templates\pcbway-2layer -o "$env:RUNNER_TEMP\fab"
+          & "$env:LOCALAPPDATA\stockroom\bin\kfab.cmd" templates\pcbway-2layer -o "$env:RUNNER_TEMP\fab"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           foreach ($f in 'pcbway-2layer_gerbers.zip', 'pcbway-2layer_bom.csv', 'pcbway-2layer_ibom.html') {
             if (-not (Test-Path "$env:RUNNER_TEMP\fab\$f")) { throw "missing $f" }
           }
       - name: trace-calc
         shell: pwsh
-        run: '& "$env:LOCALAPPDATA\kicad-setup\bin\trace-calc.cmd" 3A'
+        run: '& "$env:LOCALAPPDATA\stockroom\bin\trace-calc.cmd" 3A'
       - name: kpart
         shell: pwsh
         run: |
           if (-not (Test-Path "$([Environment]::GetFolderPath('MyDocuments'))\Stockroom\Symbols\Personal.kicad_sym")) { throw "installer didn't make the Stockroom" }
-          & "$env:LOCALAPPDATA\kicad-setup\bin\kpart.cmd" --init --lib-dir "$env:RUNNER_TEMP\lib"
+          & "$env:LOCALAPPDATA\stockroom\bin\kpart.cmd" --init --lib-dir "$env:RUNNER_TEMP\lib"
           python tests\fixtures\vendor_zips.py "$env:RUNNER_TEMP\zips"
-          & "$env:LOCALAPPDATA\kicad-setup\bin\kpart.cmd" "$env:RUNNER_TEMP\zips\ultralibrarian.zip" --lib-dir "$env:RUNNER_TEMP\lib" --mpn RP2040
+          & "$env:LOCALAPPDATA\stockroom\bin\kpart.cmd" "$env:RUNNER_TEMP\zips\ultralibrarian.zip" --lib-dir "$env:RUNNER_TEMP\lib" --mpn RP2040
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          $list = & "$env:LOCALAPPDATA\kicad-setup\bin\kpart.cmd" --list --lib-dir "$env:RUNNER_TEMP\lib" | Out-String
+          $list = & "$env:LOCALAPPDATA\stockroom\bin\kpart.cmd" --list --lib-dir "$env:RUNNER_TEMP\lib" | Out-String
           if ($list -notmatch 'Personal:QFN50P700X700X90-57N') { throw "part missing from kpart --list:`n$list" }
       - name: browser helper registered for Chrome and Edge
         shell: pwsh
         run: |
-          $m = (Get-ItemProperty 'HKCU:\Software\Google\Chrome\NativeMessagingHosts\com.gbradham.kicad_setup').'(default)'
+          $m = (Get-ItemProperty 'HKCU:\Software\Google\Chrome\NativeMessagingHosts\com.gbradham.stockroom').'(default)'
           Get-Content $m
           if (-not (Test-Path ((Get-Content $m | ConvertFrom-Json).path))) { throw "helper launcher missing" }
-          Get-ItemProperty 'HKCU:\Software\Microsoft\Edge\NativeMessagingHosts\com.gbradham.kicad_setup' | Out-Null
+          Get-ItemProperty 'HKCU:\Software\Microsoft\Edge\NativeMessagingHosts\com.gbradham.stockroom' | Out-Null
 
   extension:
     runs-on: ubuntu-latest

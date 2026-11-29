@@ -21,7 +21,7 @@ OLD_SYMBOL_LIB = '''(kicad_symbol_lib (version 20211014) (generator kicad_symbol
   )
 )
 '''
-OLD_FOOTPRINT = '(footprint "OLDFP" (layer "F.Cu")\n  (model "${KICAD_SETUP_LIB}/3d/OLDFP.step")\n)\n'
+OLD_FOOTPRINT = '(footprint "OLDFP" (layer "F.Cu")\n  (model "${STOCKROOM_LIB}/3d/OLDFP.step")\n)\n'
 
 
 @unittest.skipUnless(shutil.which("git"), "needs git")
@@ -74,9 +74,9 @@ class Stockroom(unittest.TestCase):
         self.setup_(lib)
         sym = io.open(kpart.sym_path(lib, "Personal"), encoding="utf-8").read()
         self.assertIn('"OLDPART"', sym)
-        self.assertIn("${KICAD_SETUP_LIB}/Datasheets/OLDPART.pdf", sym)
+        self.assertIn("${STOCKROOM_LIB}/Datasheets/OLDPART.pdf", sym)
         fp = io.open(os.path.join(lib, "Footprints", "Personal.pretty", "OLDFP.kicad_mod"), encoding="utf-8").read()
-        self.assertIn("${KICAD_SETUP_LIB}/3D Models/OLDFP.step", fp)
+        self.assertIn("${STOCKROOM_LIB}/3D Models/OLDFP.step", fp)
         self.assertTrue(os.path.exists(os.path.join(lib, "3D Models", "OLDFP.step")))
         self.assertTrue(os.path.exists(os.path.join(lib, "Datasheets", "OLDPART.pdf")))
         self.assertTrue(os.path.exists(os.path.join(old, "Personal.kicad_sym")), "originals are left alone")
@@ -135,3 +135,53 @@ class Stockroom(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class FromKicadSetup(unittest.TestCase):
+    """Upgrading a computer that had this tool when it was called kicad-setup."""
+
+    def test_repo_shorthand(self):
+        self.assertEqual(stockroom.normalize_url("gbradham/stockroom_gbradham"),
+                         "https://github.com/gbradham/stockroom_gbradham.git")
+        self.assertEqual(stockroom.normalize_url("git@github.com:a/b.git"), "git@github.com:a/b.git")
+        self.assertEqual(stockroom.normalize_url("https://example.com/x.git"), "https://example.com/x.git")
+
+    def test_old_path_variables_are_rewritten(self):
+        tmp = tempfile.mkdtemp()
+        try:
+            lib = os.path.join(tmp, "Stockroom")
+            kpart.init_library(lib)
+            fp_dir = os.path.join(lib, "Footprints", "Personal.pretty")
+            with io.open(os.path.join(fp_dir, "X.kicad_mod"), "w", encoding="utf-8") as f:
+                f.write('(footprint "X"\n  (model "${KICAD_SETUP_LIB}/3D Models/X.step")\n)\n')
+            sym = kpart.sym_path(lib, "Personal")
+            with io.open(sym, "a", encoding="utf-8") as f:
+                f.write('; "${KICAD_SETUP_LIB}/Datasheets/X.pdf"\n')
+            self.assertEqual(stockroom.upgrade_paths(lib, lambda m: None), 2)
+            with io.open(os.path.join(fp_dir, "X.kicad_mod"), encoding="utf-8") as f:
+                self.assertIn("${STOCKROOM_LIB}/3D Models/X.step", f.read())
+            with io.open(sym, encoding="utf-8") as f:
+                self.assertIn("${STOCKROOM_LIB}/Datasheets/X.pdf", f.read())
+            self.assertEqual(stockroom.upgrade_paths(lib, lambda m: None), 0)
+        finally:
+            shutil.rmtree(tmp)
+
+    def test_old_table_rows_count_as_ours(self):
+        import libtables
+        tmp = tempfile.mkdtemp()
+        try:
+            path = os.path.join(tmp, "sym-lib-table")
+            with io.open(path, "w", encoding="utf-8") as f:
+                f.write('(sym_lib_table\n  (version 7)\n'
+                        '  (lib (name "Personal")(type "KiCad")(uri "${KICAD_SETUP_LIB}/Personal.kicad_sym")'
+                        '(options "")(descr "Personal library from kicad-setup"))\n)\n')
+            self.assertEqual(libtables.our_rows(path), ["Personal"])
+            row = libtables.lib_row("Personal", "${STOCKROOM_LIB}/Symbols/Personal.kicad_sym",
+                                    "Personal library from stockroom")
+            self.assertEqual(libtables.set_row(path, "Personal", row), "added")
+            with io.open(path, encoding="utf-8") as f:
+                text = f.read()
+            self.assertEqual(text.count('(name "Personal")'), 1)
+            self.assertIn("${STOCKROOM_LIB}/Symbols/Personal.kicad_sym", text)
+        finally:
+            shutil.rmtree(tmp)

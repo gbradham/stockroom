@@ -1,11 +1,11 @@
 #!/bin/sh
-# Set up KiCad on macOS or Linux: KiCad itself (if it's missing, after asking), KiKit, Interactive HTML BOM,
-# the PCBWay template, the Personal library, and the kfab / trace-calc / kikit / ibom commands.
+# Stockroom for macOS or Linux: KiCad itself (if it's missing, after asking), KiKit, Interactive HTML BOM, the
+# PCBWay template, your Stockroom parts library and its Chrome button, and the kfab / kpart / trace-calc commands.
 #
 #   ./install.sh                       everything
 #   ./install.sh --skip libraries      arguments go to setup/install.py (--only, --skip, --uninstall, --dry-run)
-#   KICAD_SETUP_YES=1 ./install.sh     install KiCad without asking
-#   KICAD_SETUP_NO_KICAD=1 ./install.sh  never offer to install KiCad
+#   STOCKROOM_YES=1 ./install.sh     install KiCad without asking
+#   STOCKROOM_NO_KICAD=1 ./install.sh  never offer to install KiCad
 set -eu
 REPO=$(cd "$(dirname "$0")" && pwd)
 APP=/Applications/KiCad/KiCad.app
@@ -23,7 +23,7 @@ kicad_found() {
 }
 
 ask() {
-  [ "${KICAD_SETUP_YES:-}" = 1 ] && return 0
+  [ "${STOCKROOM_YES:-}" = 1 ] && return 0
   printf '%s [Y/n] ' "$1"
   # read from the terminal even when this script arrives through a pipe (curl ... | sh)
   if [ -r /dev/tty ]; then read -r a </dev/tty; else a=n; fi
@@ -52,7 +52,7 @@ install_kicad() {
   fi
 }
 
-if ! kicad_found && [ "${KICAD_SETUP_NO_KICAD:-}" != 1 ]; then
+if ! kicad_found && [ "${STOCKROOM_NO_KICAD:-}" != 1 ]; then
   if ask "KiCad was not found. Install it now?"; then install_kicad; fi
 fi
 kicad_found || { echo "KiCad not found. Install KiCad 8 or newer (10 recommended), or set KICAD_ROOT."; exit 1; }

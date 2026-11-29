@@ -49,7 +49,7 @@ class K: python = sys.executable; major = 10; version = (10, 0, 0); cli = "kicad
 ctx = install.Ctx(K(), dry=False); ctx.say = lambda m: None
 install.step_browser(ctx)
 `], { env, stdio: "inherit" });
-  const manifest = path.join(home, ".config", "chromium", "NativeMessagingHosts", "com.gbradham.kicad_setup.json");
+  const manifest = path.join(home, ".config", "chromium", "NativeMessagingHosts", "com.gbradham.stockroom.json");
   assert(fs.existsSync(manifest), "installer wrote the native host manifest");
   fs.mkdirSync(path.join(profile, "NativeMessagingHosts"), { recursive: true });
   fs.copyFileSync(manifest, path.join(profile, "NativeMessagingHosts", path.basename(manifest)));
@@ -112,7 +112,7 @@ install.step_browser(ctx)
     const power = path.join(lib, "Symbols", "Power.kicad_sym");
     await until("import into Power", () => read(power).includes('"Power:QFN50P700X700X90-57N"'));
     const sym = read(power);
-    for (const want of ['"MPN"', '"RP2040"', '"DigiKey"', '"2648-RP2040TR13CT-ND"', "${KICAD_SETUP_LIB}/Datasheets/RP2040.pdf", '"Datasheet URL"']) {
+    for (const want of ['"MPN"', '"RP2040"', '"DigiKey"', '"2648-RP2040TR13CT-ND"', "${STOCKROOM_LIB}/Datasheets/RP2040.pdf", '"Datasheet URL"']) {
       assert(sym.includes(want), "symbol has " + want);
     }
     assert(fs.existsSync(path.join(lib, "Footprints", "Power.pretty", "QFN50P700X700X90-57N.kicad_mod")), "footprint stored");
@@ -170,7 +170,7 @@ install.step_browser(ctx)
   } catch (e) {
     failed = true;
     console.error(e);
-    const log = path.join(home, ".local", "share", "kicad-setup", "host.log");
+    const log = path.join(home, ".local", "share", "stockroom", "host.log");
     if (fs.existsSync(log)) console.error("--- host.log\n" + read(log).slice(-3000));
   } finally {
     await ctx.close();

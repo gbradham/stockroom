@@ -1,26 +1,32 @@
-# kicad-setup
+# Stockroom
 
-A KiCad setup anyone can install with one line: KiCad itself, the plugins worth having, a PCBWay-ready project
-template, a few command-line tools, and **Stockroom**, your own parts library with a Chrome button that adds a
-part's symbol, footprint, 3D model and datasheet from a DigiKey or Mouser page in a couple of clicks.
+Stockroom is a KiCad setup anyone can install with one line. It gives you:
 
-[![test](https://github.com/gbradham/kicad-setup/actions/workflows/test.yml/badge.svg)](https://github.com/gbradham/kicad-setup/actions/workflows/test.yml)
+- your own **parts library** (your Stockroom, in `Documents/Stockroom`) with a **Chrome button** that adds a part's
+  symbol, footprint, 3D model and datasheet from a DigiKey or Mouser page in a couple of clicks;
+- KiCad itself, the plugins worth having (Interactive HTML BOM, KiKit), a PCBWay-ready project template, and
+  command-line tools: `kfab` (ERC, DRC and every fab file in one go), `kpart`, `trace-calc`.
+
+This repo is the tool. Your parts live in your own Stockroom, and can sync to a repo of your own
+(`stockroom_<your username>`), never this one.
+
+[![test](https://github.com/gbradham/stockroom/actions/workflows/test.yml/badge.svg)](https://github.com/gbradham/stockroom/actions/workflows/test.yml)
 
 ## Install on a new computer
 
 **Windows** (PowerShell):
 
 ```powershell
-irm https://raw.githubusercontent.com/gbradham/kicad-setup/main/bootstrap.ps1 | iex
+irm https://raw.githubusercontent.com/gbradham/stockroom/main/bootstrap.ps1 | iex
 ```
 
 **macOS / Linux**:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/gbradham/kicad-setup/main/bootstrap.sh | sh
+curl -fsSL https://raw.githubusercontent.com/gbradham/stockroom/main/bootstrap.sh | sh
 ```
 
-These clone this repo into `~/kicad-setup` (`%USERPROFILE%\kicad-setup` on Windows) and run the installer.
+These clone this repo into `~/stockroom` (`%USERPROFILE%\stockroom` on Windows) and run the installer.
 If KiCad is missing, the installer offers to install it first (winget on Windows, Homebrew on macOS, the
 official KiCad 10 PPA on Ubuntu, the distro's package elsewhere). It also asks once whether to sync your
 Stockroom with a private repo of your own ([below](#syncing-your-stockroom-between-computers); press Enter to
@@ -49,8 +55,8 @@ Already cloned? Run `install.ps1` (Windows: `powershell -ExecutionPolicy Bypass 
 | **PCBWay template** | File > New Project > New Project from Template > *PCBWay 2-layer* | `templates/pcbway-2layer/` |
 
 Nothing is installed into KiCad's program folder and no admin rights are needed. The Python packages go
-into a private folder (`%LOCALAPPDATA%\kicad-setup` or `~/.local/share/kicad-setup`). Inside KiCad they load
-*after* KiCad's own packages, so they can't break KiCad. The commands (`kfab`, `trace-calc`, `kpart`, `kikit`, `ibom`) go into `%LOCALAPPDATA%\kicad-setup\bin`
+into a private folder (`%LOCALAPPDATA%\stockroom` or `~/.local/share/stockroom`). Inside KiCad they load
+*after* KiCad's own packages, so they can't break KiCad. The commands (`kfab`, `trace-calc`, `kpart`, `kikit`, `ibom`) go into `%LOCALAPPDATA%\stockroom\bin`
 (added to your PATH) or `~/.local/bin`.
 
 ## kfab: from project to order in one command
@@ -85,32 +91,36 @@ they flow straight into the BOM. (With `--fab jlcpcb` the BOM has an `LCSC` colu
 ## Stockroom: your parts library
 
 The installer makes your Stockroom in **Documents/Stockroom** and registers it in KiCad, through the
-`${KICAD_SETUP_LIB}` path variable:
+`${STOCKROOM_LIB}` path variable:
 
 | Folder | What | In KiCad |
 |---|---|---|
 | `Symbols/<Library>.kicad_sym` | symbols, with `MPN`, `Manufacturer`, `DigiKey`/`Mouser`, `Datasheet` and `Datasheet URL` fields | the symbol library called *<Library>* (*Personal* to start with) |
-| `Footprints/<Library>.pretty/` | footprints, each with its 3D model linked as `${KICAD_SETUP_LIB}/3D Models/<model>` | the footprint library called *<Library>* |
+| `Footprints/<Library>.pretty/` | footprints, each with its 3D model linked as `${STOCKROOM_LIB}/3D Models/<model>` | the footprint library called *<Library>* |
 | `3D Models/` | STEP (preferred) and WRL models: the 3D viewer and `kfab`'s STEP export use them | |
 | `Datasheets/` | PDFs: press **D** on a part in the schematic to open its datasheet, offline | |
 
 Add more libraries (*Power*, *Connectors*, …) with *New library…* in the button or `kpart --new-library`. You can
 also save your own hand-drawn symbols and footprints into these libraries from KiCad's editors; link 3D models
-as `${KICAD_SETUP_LIB}/3D Models/<file>` so they work on every computer.
+as `${STOCKROOM_LIB}/3D Models/<file>` so they work on every computer.
 
 Your Stockroom never goes into this public repo. Parts from Ultra Librarian, SnapMagic and SamacSys are licensed
 for your own use, and datasheets are the manufacturers' copyrighted files.
 
 ### Syncing your Stockroom between computers
 
-Create an **empty private** repo of your own (github.com/new; name it e.g. `stockroom`, tick *Private*, add no
-README), then give its URL to the installer, either when it asks or with:
+Create an **empty private** repo of your own named **`stockroom_<your username>`** (github.com/new, tick
+*Private*, add no README), then give it to the installer when it asks, as a URL or just
+`<username>/stockroom_<username>`. Or pass it directly:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/gbradham/kicad-setup/main/bootstrap.sh | sh -s -- --library-repo https://github.com/YOU/stockroom.git
+curl -fsSL https://raw.githubusercontent.com/gbradham/stockroom/main/bootstrap.sh | sh -s -- --library-repo YOU/stockroom_YOU
 ```
 
-On Windows: `install.ps1 --library-repo https://github.com/YOU/stockroom.git`.
+On Windows: `~\stockroom\install.ps1 --library-repo YOU/stockroom_YOU`.
+
+Keep it private: parts downloaded from Ultra Librarian, SnapMagic and SamacSys are licensed for your own use, and
+datasheets are the manufacturers' copyrighted files.
 
 The first computer pushes its Stockroom there; the others clone it (anything they already had is added in, and
 their old folder is kept as a backup). After that, tick *Commit* and *Push* in the button (or
@@ -146,13 +156,13 @@ pin 1, the pads and the pinout of a new part against its datasheet before orderi
 Once per computer, after the installer has run:
 
 1. Open `chrome://extensions` and turn on **Developer mode** (top right).
-2. Click **Load unpacked** and choose `browser/extension` in this repo (`~/kicad-setup/browser/extension`).
+2. Click **Load unpacked** and choose `browser/extension` in this repo (`~/stockroom/browser/extension`).
 3. Pin it: the puzzle-piece icon in the toolbar, then the pin next to *Stockroom*.
 
 It updates with `git pull` (then click the reload arrow on its card in `chrome://extensions`). Edge, Brave,
 Arc and Chromium work the same way. If the popup says the helper isn't installed, rerun the installer and
-restart the browser. The helper logs to `~/.local/share/kicad-setup/host.log`
-(`%LOCALAPPDATA%\kicad-setup\host.log` on Windows).
+restart the browser. The helper logs to `~/.local/share/stockroom/host.log`
+(`%LOCALAPPDATA%\stockroom\host.log` on Windows).
 
 ## kpart: the same from a terminal
 
@@ -219,7 +229,7 @@ installer warns you if it finds them).
 ## Updating, choosing steps, uninstalling
 
 ```bash
-git -C ~/kicad-setup pull && ~/kicad-setup/install.sh   # or just rerun the bootstrap line
+git -C ~/stockroom pull && ~/stockroom/install.sh   # or just rerun the bootstrap line
 ./install.sh --only templates,libraries               # some steps
 ./install.sh --skip packages                           # all but some
 ./install.sh --dry-run                                 # show what would change
@@ -230,10 +240,15 @@ git -C ~/kicad-setup pull && ~/kicad-setup/install.sh   # or just rerun the boot
 On Windows use `install.ps1` with the same arguments; `-SkipKiCad` never offers to install KiCad and `-Yes`
 installs it without asking. Steps: `packages`, `plugins`, `templates`, `libraries`, `commands`, `browser`.
 
-The library step keeps a backup of each table it edits (`sym-lib-table.kicad-setup.bak`). It only ever adds,
+The library step keeps a backup of each table it edits (`sym-lib-table.stockroom.bak`). It only ever adds,
 replaces or removes the rows it made for your Stockroom's libraries; a library of yours with the same name is
-left alone. Upgrading from a version that kept parts in this repo's `library/` folder or in
-`Documents/Add to KiCad` moves them into the Stockroom (the originals are left in place).
+left alone.
+
+**Coming from kicad-setup?** This tool used to be called kicad-setup. Run the bootstrap line above: it installs
+Stockroom, moves your parts and settings over (`${KICAD_SETUP_LIB}` becomes `${STOCKROOM_LIB}`, and parts from
+`library/` or `Documents/Add to KiCad` move into the Stockroom), and removes the old helper, plugin folder and
+settings. Then delete `~/kicad-setup` and, in `chrome://extensions`, remove the old extension and load
+`~/stockroom/browser/extension`.
 
 Installing a new KiCad version (say 10 to 11) starts with fresh settings folders: open it once, close it and
 rerun the installer.

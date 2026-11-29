@@ -97,12 +97,12 @@ async function loadLibraries() {
   if (reply.sync !== "remote") {
     push.checked = false;
     push.disabled = true;
-    push.parentElement.title = "Your Stockroom has no sync repo. Rerun the kicad-setup installer to link it to your own private repo.";
+    push.parentElement.title = "Your Stockroom has no sync repo. Rerun the Stockroom installer to link it to your own private repo.";
   }
   if (reply.sync === "none") {
     $("commit").checked = false;
     $("commit").disabled = true;
-    $("commit").parentElement.title = "Your Stockroom isn't a git repo (install git, then rerun the kicad-setup installer).";
+    $("commit").parentElement.title = "Your Stockroom isn't a git repo (install git, then rerun the Stockroom installer).";
   }
   const { prefs = {} } = await chrome.storage.local.get("prefs");
   const sel = $("library");

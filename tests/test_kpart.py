@@ -52,11 +52,11 @@ class KPart(unittest.TestCase):
         self.assertEqual(kpart.get_property(block, "MPN"), "RP2040")
         self.assertEqual(kpart.get_property(block, "Manufacturer"), "Raspberry Pi")
         self.assertEqual(kpart.get_property(block, "DigiKey"), "2648-RP2040TR13CT-ND")
-        self.assertEqual(kpart.get_property(block, "Datasheet"), "${KICAD_SETUP_LIB}/Datasheets/RP2040.pdf")
+        self.assertEqual(kpart.get_property(block, "Datasheet"), "${STOCKROOM_LIB}/Datasheets/RP2040.pdf")
         self.assertEqual(kpart.get_property(block, "Datasheet URL"), "https://example.com/rp2040.pdf")
         self.assertTrue(sym.startswith("(kicad_symbol_lib") and sym.rstrip().endswith(")"))
         fp = self.read("Footprints", "Personal.pretty", "QFN50P700X700X90-57N.kicad_mod")
-        self.assertIn('(model "${KICAD_SETUP_LIB}/3D Models/%s"' % model, fp)
+        self.assertIn('(model "${STOCKROOM_LIB}/3D Models/%s"' % model, fp)
         self.assertEqual(fp.count("(model"), 1)
         self.assertTrue(os.path.exists(os.path.join(self.lib, "3D Models", model)))
         self.assertTrue(os.path.exists(os.path.join(self.ds_dir, "RP2040.pdf")))
@@ -134,13 +134,13 @@ class KPart(unittest.TestCase):
             f.write(b"%PDF-1.7 new\n")
         rep = kpart.import_part(self.lib, "Personal", None, want=("datasheet",), meta=META, datasheet_file=other)
         self.assertEqual(rep["datasheet"], "RP2040.pdf")
-        self.assertIn("${KICAD_SETUP_LIB}/Datasheets/RP2040.pdf", self.read("Symbols", "Personal.kicad_sym"))
+        self.assertIn("${STOCKROOM_LIB}/Datasheets/RP2040.pdf", self.read("Symbols", "Personal.kicad_sym"))
 
     def test_local_datasheet_paths(self):
         ds = os.path.join(self.lib, "Datasheets")
-        self.assertEqual(kpart.local_datasheet("${KICAD_SETUP_LIB}/Datasheets/X.pdf", self.lib), os.path.join(ds, "X.pdf"))
+        self.assertEqual(kpart.local_datasheet("${STOCKROOM_LIB}/Datasheets/X.pdf", self.lib), os.path.join(ds, "X.pdf"))
         self.assertEqual(kpart.local_datasheet("${KICAD_SETUP_DATASHEETS}/Y.pdf", self.lib), os.path.join(ds, "Y.pdf"))
-        self.assertEqual(kpart.local_datasheet("${KICAD_SETUP_LIB}/datasheets/Z.pdf", self.lib), os.path.join(ds, "Z.pdf"))
+        self.assertEqual(kpart.local_datasheet("${STOCKROOM_LIB}/datasheets/Z.pdf", self.lib), os.path.join(ds, "Z.pdf"))
         self.assertIsNone(kpart.local_datasheet("https://example.com/x.pdf", self.lib))
 
     def test_default_stockroom_folder(self):

@@ -1,4 +1,4 @@
-"""Unit tests for the parts of kicad-setup that don't need KiCad. Run: python -m unittest discover -s tests"""
+"""Unit tests for the parts of Stockroom that don't need KiCad. Run: python -m unittest discover -s tests"""
 import io
 import json
 import os
@@ -151,14 +151,14 @@ class Installer(unittest.TestCase):
 
     def test_lib_table_add_is_idempotent_and_removable(self):
         original = self.read(self.sym)
-        row = libtables.lib_row("Personal", "${KICAD_SETUP_LIB}/Personal.kicad_sym", "Personal from kicad-setup")
+        row = libtables.lib_row("Personal", "${STOCKROOM_LIB}/Personal.kicad_sym", "Personal from stockroom")
         self.assertEqual(libtables.set_row(self.sym, "Personal", row), "added")
         once = self.read(self.sym)
         self.assertEqual(libtables.set_row(self.sym, "Personal", row), "unchanged")
         self.assertEqual(once.count('(name "Personal")'), 1)
         self.assertIn('(name "Device")', once)
         self.assertTrue(once.rstrip().endswith(")"))
-        self.assertEqual(self.read(self.sym + ".kicad-setup.bak"), original)
+        self.assertEqual(self.read(self.sym + ".stockroom.bak"), original)
         self.assertEqual(libtables.our_rows(self.sym), ["Personal"])
         self.assertEqual(libtables.set_row(self.sym, "Personal", None), "removed")
         self.assertEqual(self.read(self.sym), original)
@@ -166,7 +166,7 @@ class Installer(unittest.TestCase):
     def test_lib_table_leaves_a_foreign_library_alone(self):
         libtables.set_row(self.sym, "Personal", libtables.lib_row("Personal", "/else.kicad_sym", "mine"))
         before = self.read(self.sym)
-        row = libtables.lib_row("Personal", "y", "from kicad-setup")
+        row = libtables.lib_row("Personal", "y", "from stockroom")
         self.assertEqual(libtables.set_row(self.sym, "Personal", row), "foreign")
         self.assertEqual(self.read(self.sym), before)
 
@@ -176,7 +176,7 @@ class Installer(unittest.TestCase):
             f.write("(fp_lib_table\n  (version 7)\n)\n")
         res = libtables.register(self.k.config_dir, "Power")
         self.assertEqual(res, {"sym-lib-table": "added", "fp-lib-table": "added"})
-        self.assertIn('${KICAD_SETUP_LIB}/Footprints/Power.pretty', self.read(fp))
+        self.assertIn('${STOCKROOM_LIB}/Footprints/Power.pretty', self.read(fp))
         libtables.unregister(self.k.config_dir, "Power")
         self.assertNotIn("Power", self.read(fp))
 

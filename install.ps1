@@ -1,7 +1,7 @@
 <#
 .SYNOPSIS
-  Set up KiCad on Windows: KiCad itself (through winget, if it's missing), KiKit, Interactive HTML BOM,
-  the PCBWay template, the Personal library, and the kfab / trace-calc / kikit / ibom commands.
+  Stockroom for Windows: KiCad itself (through winget, if it's missing), KiKit, Interactive HTML BOM, the
+  PCBWay template, your Stockroom parts library and its Chrome button, and the kfab / kpart / trace-calc commands.
 
 .EXAMPLE
   powershell -ExecutionPolicy Bypass -File install.ps1
@@ -58,14 +58,15 @@ Write-Host "Using KiCad's Python: $py"
 & $py (Join-Path $Repo 'setup\install.py') @Rest
 $code = $LASTEXITCODE
 
-# put the launchers on the user's PATH (setup\install.py writes them here)
-$bin = Join-Path $env:LOCALAPPDATA 'kicad-setup\bin'
+# put the launchers on the user's PATH (setup\install.py writes them here), and drop the folder this tool
+# used when it was called kicad-setup
+$bin = Join-Path $env:LOCALAPPDATA 'stockroom\bin'
+$oldBin = Join-Path $env:LOCALAPPDATA 'kicad-setup\bin'
 if (-not ($Rest -contains '--uninstall') -and (Test-Path $bin)) {
   $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
-  $parts = @($userPath -split ';' | Where-Object { $_ })
-  if ($parts -notcontains $bin) {
-    [Environment]::SetEnvironmentVariable('Path', (($parts + $bin) -join ';'), 'User')
-    Write-Host "Added $bin to your PATH. Open a new terminal to use kfab, trace-calc, kikit and ibom."
-  }
+  $parts = @($userPath -split ';' | Where-Object { $_ -and $_ -ne $oldBin })
+  if ($parts -notcontains $bin) { $parts += $bin; Write-Host "Added $bin to your PATH. Open a new terminal to use kfab, kpart, trace-calc, kikit and ibom." }
+  $new = $parts -join ';'
+  if ($new -ne $userPath) { [Environment]::SetEnvironmentVariable('Path', $new, 'User') }
 }
 exit $code

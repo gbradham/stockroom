@@ -1,4 +1,4 @@
-"""Run a Python entry point (kikit, ibom) with kicad-setup's package folder first on the path.
+"""Run a Python entry point (kikit, ibom) with Stockroom's package folder first on the path.
 
     python launch.py <deps-dir> <module>:<function> [args...]
 

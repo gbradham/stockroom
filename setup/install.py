@@ -1,4 +1,4 @@
-"""Set up KiCad the kicad-setup way. Run it through install.ps1 / install.sh, or directly with any Python 3:
+"""Set up KiCad the Stockroom way. Run it through install.ps1 / install.sh, or directly with any Python 3:
 
     python setup/install.py [--only STEP,...] [--skip STEP,...] [--uninstall] [--dry-run]
 
@@ -6,12 +6,12 @@ Steps (all by default):
     packages   pip-installs KiKit and Interactive HTML BOM (versions in requirements.txt) into a private
                folder with KiCad's own Python. Nothing goes into KiCad's install, so no admin rights are
                needed and a KiCad update can't be broken by it.
-    plugins    puts the kicad_setup_plugins action-plugin loader in KiCad's scripting/plugins folder, so the
+    plugins    puts the stockroom_plugins action-plugin loader in KiCad's scripting/plugins folder, so the
                iBOM and KiKit buttons appear in the PCB editor's toolbar.
     templates  copies templates/* into KiCad's user template folder (File > New Project from Template).
     libraries  sets up your Stockroom (parts library) in Documents/Stockroom, offers once to sync it with your
                own private git repo (--library-repo URL), and registers its libraries in KiCad through the
-               ${KICAD_SETUP_LIB} path variable. KiCad must be closed for this step, and must have been
+               ${STOCKROOM_LIB} path variable. KiCad must be closed for this step, and must have been
                opened once so its tables exist.
     commands   writes kfab, trace-calc, kpart, kikit and ibom launchers into a bin folder (see the end of the run).
     browser    registers the helper the Stockroom Chrome extension talks to (Chrome, Edge, Brave, Arc,
@@ -37,7 +37,7 @@ import libtables  # noqa: E402
 import stockroom  # noqa: E402
 
 STEPS = ("packages", "plugins", "templates", "libraries", "commands", "browser")
-PLUGIN_PKG = "kicad_setup_plugins"
+PLUGIN_PKG = "stockroom_plugins"
 TEMPLATES = os.path.join(REPO, "templates")
 COMMANDS = {                 # name -> (python file in tools/, or "module:function" run through launch.py)
     "kfab": "kfab.py",
@@ -118,8 +118,8 @@ def unstep_packages(ctx):
 
 # ---------------------------------------------------------------- plugins
 
-PLUGIN_INIT = '''"""Written by kicad-setup ({repo}). Loads the action plugins installed in kicad-setup's package
-folder. Re-run kicad-setup's installer instead of editing this file; delete the folder to remove it."""
+PLUGIN_INIT = '''"""Written by Stockroom ({repo}). Loads the action plugins installed in stockroom's package
+folder. Re-run Stockroom's installer instead of editing this file; delete the folder to remove it."""
 import os
 import sys
 import traceback
@@ -219,13 +219,14 @@ def step_libraries(ctx):
     lib_var = lib.replace("\\", "/")
     changed = libtables.set_path_var(cfg, lib_var, dry=ctx.dry)
     ctx.say("%s ${%s} = %s" % ("set" if changed else "unchanged", libtables.LIB_VAR, lib_var))
-    if libtables.set_path_var(cfg, None, name="KICAD_SETUP_DATASHEETS", dry=ctx.dry):   # from an earlier version
-        ctx.say("removed ${KICAD_SETUP_DATASHEETS} (datasheets are in the Stockroom now)")
+    for old in ("KICAD_SETUP_LIB", "KICAD_SETUP_DATASHEETS"):      # from when this tool was kicad-setup
+        if libtables.set_path_var(cfg, None, name=old, dry=ctx.dry):
+            ctx.say("removed the old ${%s} path variable" % old)
     wanted = stockroom.kpart.libraries(lib)
     for name in wanted:
         res = libtables.register(cfg, name, dry=ctx.dry)
         if "foreign" in res.values():
-            ctx.notes.append("KiCad already has a library called %s that kicad-setup didn't add; left it alone."
+            ctx.notes.append("KiCad already has a library called %s that Stockroom didn't add; left it alone."
                              % name)
         ctx.say("library %s: %s" % (name, ", ".join(sorted(set(res.values())))))
     # libraries we registered earlier whose files are gone (deleted or renamed)
@@ -260,11 +261,11 @@ def _launcher(ctx, name, target):
     else:
         args = [os.path.join(tools, "launch.py"), ctx.deps, target]
     if kicadenv.WIN:
-        body = ('@echo off\nset "KICAD_SETUP_DEPS=%s"\n"%s" %s %%*\n'
+        body = ('@echo off\nset "STOCKROOM_DEPS=%s"\n"%s" %s %%*\n'
                 % (ctx.deps, py, " ".join('"%s"' % a for a in args)))
         return os.path.join(ctx.bin, name + ".cmd"), body
     q = lambda s: "'" + s.replace("'", "'\\''") + "'"  # noqa: E731
-    body = ("#!/bin/sh\n# written by kicad-setup (%s)\nexport KICAD_SETUP_DEPS=%s\nexec %s %s \"$@\"\n"
+    body = ("#!/bin/sh\n# written by stockroom (%s)\nexport STOCKROOM_DEPS=%s\nexec %s %s \"$@\"\n"
             % (REPO, q(ctx.deps), q(py), " ".join(q(a) for a in args)))
     return os.path.join(ctx.bin, name), body
 
@@ -294,7 +295,7 @@ def unstep_commands(ctx):
 
 # ---------------------------------------------------------------- browser
 
-HOST_NAME = "com.gbradham.kicad_setup"
+HOST_NAME = "com.gbradham.stockroom"
 EXTENSION_ID = "dmpchcbnimhpadhmeeondheidpgkcfeh"          # fixed by the "key" in browser/extension/manifest.json
 EXTENSION_DIR = os.path.join(REPO, "browser", "extension")
 
@@ -323,7 +324,7 @@ _WIN_KEYS = [r"Software\Google\Chrome\NativeMessagingHosts", r"Software\Microsof
 
 def _host_paths(ctx):
     home = kicadenv.setup_home()
-    launcher = os.path.join(home, "bin", "kicad-setup-host" + (".cmd" if kicadenv.WIN else ""))
+    launcher = os.path.join(home, "bin", "stockroom-host" + (".cmd" if kicadenv.WIN else ""))
     return launcher, os.path.join(home, "browser", HOST_NAME + ".json")
 
 
@@ -334,10 +335,10 @@ def step_browser(ctx):
     if kicadenv.WIN:
         write(ctx, launcher, '@echo off\n"%s" -u "%s" %%*\n' % (py, host))   # write() makes the line ends CRLF
     else:
-        write(ctx, launcher, "#!/bin/sh\n# written by kicad-setup: Chrome's helper for the Add to Stockroom button\n"
+        write(ctx, launcher, "#!/bin/sh\n# written by stockroom: Chrome's helper for the Add to Stockroom button\n"
                              "exec '%s' -u '%s' \"$@\"\n" % (py.replace("'", "'\\''"), host.replace("'", "'\\''")),
               executable=True)
-    text = json.dumps({"name": HOST_NAME, "description": "kicad-setup: Add to Stockroom",
+    text = json.dumps({"name": HOST_NAME, "description": "stockroom: Add to Stockroom",
                        "path": launcher, "type": "stdio",
                        "allowed_origins": ["chrome-extension://%s/" % EXTENSION_ID]}, indent=2) + "\n"
     write(ctx, manifest, text)
@@ -375,6 +376,46 @@ def unstep_browser(ctx):
                 os.remove(p)
 
 
+# ---------------------------------------------------------------- the old kicad-setup install
+
+OLD_NAME, OLD_HOST, OLD_PLUGINS = "kicad-setup", "com.gbradham.kicad_setup", "kicad_setup_plugins"
+
+
+def cleanup_old_install(ctx):
+    """Remove what this tool installed when it was called kicad-setup. Its parts were moved into the
+    Stockroom by the libraries step; the commands, template and plugins have been replaced by the steps."""
+    removed = []
+    old_home = os.path.join(os.path.dirname(kicadenv.setup_home()), OLD_NAME)
+    for d in (os.path.join(ctx.k.plugins_dir, OLD_PLUGINS), old_home):
+        if os.path.isdir(d):
+            removed.append(d)
+            if not ctx.dry:
+                shutil.rmtree(d, ignore_errors=True)
+    if kicadenv.WIN:
+        import winreg
+        for key in _WIN_KEYS:
+            try:
+                if not ctx.dry:
+                    winreg.DeleteKey(winreg.HKEY_CURRENT_USER, key + "\\" + OLD_HOST)
+                removed.append("HKCU\\%s\\%s" % (key, OLD_HOST))
+            except OSError:
+                pass
+    else:
+        for d in _browser_dirs():
+            p = os.path.join(d, OLD_HOST + ".json")
+            if os.path.exists(p):
+                removed.append(p)
+                if not ctx.dry:
+                    os.remove(p)
+    for r in removed:
+        ctx.say("removed the old kicad-setup %s" % r)
+    old_clone = os.path.join(os.path.expanduser("~"), OLD_NAME)
+    if os.path.isdir(old_clone) and os.path.abspath(old_clone) != os.path.abspath(REPO):
+        ctx.notes.append("This tool is now Stockroom (%s). You can delete the old %s folder, and in "
+                         "chrome://extensions remove the extension loaded from it, then Load unpacked %s."
+                         % (REPO, old_clone, EXTENSION_DIR))
+
+
 # ---------------------------------------------------------------- main
 
 def main(argv=None):
@@ -384,7 +425,7 @@ def main(argv=None):
     p.add_argument("--skip", type=split, default=[], help="comma-separated steps to leave out")
     p.add_argument("--uninstall", action="store_true", help="undo the steps instead")
     p.add_argument("--dry-run", action="store_true", help="show what would change, change nothing")
-    p.add_argument("--library-repo", default=os.environ.get("KICAD_SETUP_LIBRARY_REPO"), metavar="URL",
+    p.add_argument("--library-repo", default=os.environ.get("STOCKROOM_LIBRARY_REPO"), metavar="URL",
                    help="your own PRIVATE git repo to sync the Stockroom with ('none' to never ask)")
     p.add_argument("--no-input", action="store_true", help="don't ask anything (for scripts)")
     a = p.parse_args(argv)
@@ -396,10 +437,10 @@ def main(argv=None):
     try:
         kicad = kicadenv.find()
     except RuntimeError as e:
-        print("kicad-setup: %s" % e, file=sys.stderr)
+        print("stockroom: %s" % e, file=sys.stderr)
         return 2
     ctx = Ctx(kicad, a.dry_run, a.library_repo, interactive=not a.no_input)
-    print("kicad-setup: %r, Python %s" % (kicad, kicad.python or "(none with pcbnew)"))
+    print("stockroom: %r, Python %s" % (kicad, kicad.python or "(none with pcbnew)"))
     if kicad.major < 8:
         ctx.notes.append("KiCad %d is old: kfab needs 8+, and the template is in KiCad 10's format." % kicad.major)
     failed = []
@@ -410,9 +451,14 @@ def main(argv=None):
         except (RuntimeError, OSError, ValueError) as e:
             print("  FAILED: %s" % e)
             failed.append(s)
+    if not a.uninstall:
+        try:
+            cleanup_old_install(ctx)
+        except OSError as e:
+            print("  couldn't fully remove the old kicad-setup install: %s" % e)
     for n in ctx.notes:
         print("note: " + n)
-    print("kicad-setup: %s%s" % ("uninstalled" if a.uninstall else "done",
+    print("stockroom: %s%s" % ("uninstalled" if a.uninstall else "done",
                                   "; failed: " + ", ".join(failed) if failed else ""))
     return 1 if failed else 0
 

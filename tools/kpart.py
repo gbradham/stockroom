@@ -12,10 +12,10 @@
 
 The "Add to Stockroom" Chrome button (browser/extension) drives the same code from a DigiKey or Mouser page.
 
-The Stockroom is Documents/Stockroom (${KICAD_SETUP_LIB} in KiCad; $KPART_LIB_DIR or --lib-dir moves it):
+The Stockroom is Documents/Stockroom (${STOCKROOM_LIB} in KiCad; $KPART_LIB_DIR or --lib-dir moves it):
     Symbols/<Library>.kicad_sym     the symbol, its Footprint field set to <Library>:<footprint>, plus MPN,
                                     Manufacturer, Datasheet and distributor part number fields
-    Footprints/<Library>.pretty/    the footprint, its 3D model linked as ${KICAD_SETUP_LIB}/3D Models/<model>
+    Footprints/<Library>.pretty/    the footprint, its 3D model linked as ${STOCKROOM_LIB}/3D Models/<model>
     3D Models/                      STEP (preferred) and WRL models
     Datasheets/                     PDFs; the symbol also keeps the web link in "Datasheet URL", so
                                     `kpart --datasheets` can fetch any a computer is missing
@@ -53,7 +53,7 @@ DEFAULT_LIBRARY = "Personal"
 PARTS = ("symbol", "footprint", "model", "datasheet")
 MODEL_EXTS = (".step", ".stp", ".wrl")
 NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 _.+-]{0,63}$")
-UA = "Mozilla/5.0 (kicad-setup kpart)"
+UA = "Mozilla/5.0 (stockroom kpart)"
 
 
 class Failed(Exception):
@@ -194,15 +194,15 @@ def libraries(lib_dir):
 
 STOCKROOM_README = """# Stockroom
 
-My KiCad parts library, filled by kicad-setup's *Add to Stockroom* button and `kpart`. KiCad reaches it
-through the `${KICAD_SETUP_LIB}` path variable (Preferences > Configure Paths), which points at this folder.
+My KiCad parts library, filled by stockroom's *Add to Stockroom* button and `kpart`. KiCad reaches it
+through the `${STOCKROOM_LIB}` path variable (Preferences > Configure Paths), which points at this folder.
 
 | Folder | What | In KiCad |
 |---|---|---|
 | `Symbols/<Library>.kicad_sym` | symbols | the symbol library called <Library> |
 | `Footprints/<Library>.pretty/` | footprints | the footprint library called <Library> |
-| `3D Models/` | STEP / WRL models | `${KICAD_SETUP_LIB}/3D Models/<file>` in each footprint |
-| `Datasheets/` | PDFs | `${KICAD_SETUP_LIB}/Datasheets/<file>.pdf` in each symbol (press D) |
+| `3D Models/` | STEP / WRL models | `${STOCKROOM_LIB}/3D Models/<file>` in each footprint |
+| `Datasheets/` | PDFs | `${STOCKROOM_LIB}/Datasheets/<file>.pdf` in each symbol (press D) |
 
 Parts downloaded from Ultra Librarian, SnapMagic and SamacSys are licensed for your own use: keep this
 folder, and any repo it syncs to, private.
@@ -274,7 +274,7 @@ def register_library(name):
         return "not registered yet: open and close KiCad once, then rerun the installer"
     res = libtables.register(k.config_dir, name)
     if "foreign" in res.values():
-        return "KiCad already has a library called %s that kicad-setup didn't add; rename one of them" % name
+        return "KiCad already has a library called %s that Stockroom didn't add; rename one of them" % name
     return "registered in KiCad (restart KiCad to see it)"
 
 
@@ -393,7 +393,7 @@ def model_clause(model_rel):
 
 
 def relink_models(fp_text, models):
-    """Point the footprint's 3D model(s) at ${KICAD_SETUP_LIB}/3D Models/. `models` maps a stem (lower case) to
+    """Point the footprint's 3D model(s) at ${STOCKROOM_LIB}/3D Models/. `models` maps a stem (lower case) to
     the file name stored there, STEP preferred. Adds a model line if the footprint has none."""
     def pick(path):
         stem = os.path.splitext(os.path.basename(path.replace("\\", "/")))[0].lower()
@@ -453,7 +453,8 @@ def store_datasheet(lib_dir, stem, pdf=None, url=None):
 
 def local_datasheet(field, lib_dir):
     """The file a Datasheet field points at, if it's one of ours (or None); also reads older versions' forms."""
-    for prefix in ("${%s}/%s/" % (LIB_VAR, DATASHEETS), "${KICAD_SETUP_DATASHEETS}/", "${%s}/datasheets/" % LIB_VAR):
+    for prefix in ("${%s}/%s/" % (LIB_VAR, DATASHEETS), "${%s}/datasheets/" % LIB_VAR,
+                   "${KICAD_SETUP_LIB}/%s/" % DATASHEETS, "${KICAD_SETUP_LIB}/datasheets/", "${KICAD_SETUP_DATASHEETS}/"):
         if field.startswith(prefix):
             return os.path.join(lib_dir, DATASHEETS, field[len(prefix):])
     return None
@@ -699,7 +700,7 @@ def main(argv=None):
             print("kpart: %s %s" % (lib_dir, "(created " + ", ".join(made) + ")" if made else "(already set up)"))
             return 0
         if not libraries(lib_dir):
-            raise Failed("no Stockroom in %s yet: run the kicad-setup installer (or kpart --init)" % lib_dir)
+            raise Failed("no Stockroom in %s yet: run the Stockroom installer (or kpart --init)" % lib_dir)
         if a.new_library:
             print("kpart: " + create_library(lib_dir, a.new_library))
             return 0

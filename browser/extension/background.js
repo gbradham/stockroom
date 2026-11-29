@@ -1,16 +1,16 @@
 // Add to Stockroom: background worker. The popup closes as soon as a new tab opens, so the job it starts lives
 // here: download the datasheet, wait for the ECAD zip you download from Ultra Librarian / SnapMagic / SamacSys,
-// then hand both to the local helper (kicad-setup's kpart_host.py) and show the result on the toolbar icon.
+// then hand both to the local helper (Stockroom's kpart_host.py) and show the result on the toolbar icon.
 
-const HOST = "com.gbradham.kicad_setup";
+const HOST = "com.gbradham.stockroom";
 const JOB_TTL_MS = 30 * 60 * 1000;
 const ECAD_SOURCES = /ultralibrarian\.com|snapeda\.com|snapmagic\.com|componentsearchengine\.com|samacsys|mouser\.|digikey\./i;
 
 const native = (msg) => new Promise((resolve) => {
   chrome.runtime.sendNativeMessage(HOST, msg, (reply) => {
     if (chrome.runtime.lastError) {
-      resolve({ ok: false, error: "The kicad-setup helper isn't reachable (" + chrome.runtime.lastError.message +
-        "). Run the kicad-setup installer, then restart the browser.", noHost: true });
+      resolve({ ok: false, error: "The Stockroom helper isn't reachable (" + chrome.runtime.lastError.message +
+        "). Run the Stockroom installer, then restart the browser.", noHost: true });
     } else resolve(reply || { ok: false, error: "no reply from the helper" });
   });
 });
@@ -44,7 +44,7 @@ async function startJob(job) {
     try {
       const safe = (job.meta.mpn || "datasheet").replace(/[^A-Za-z0-9._+-]+/g, "_");
       job.datasheetDownloadId = await chrome.downloads.download({
-        url: job.meta.datasheet_url, filename: "kicad-setup/" + safe + ".pdf",
+        url: job.meta.datasheet_url, filename: "stockroom/" + safe + ".pdf",
         conflictAction: "overwrite", saveAs: false,
       });
     } catch (e) { job.datasheetError = String(e); }

@@ -1,12 +1,12 @@
 # One-line setup for a new Windows computer (PowerShell):
 #
-#   irm https://raw.githubusercontent.com/gbradham/kicad-setup/main/bootstrap.ps1 | iex
+#   irm https://raw.githubusercontent.com/gbradham/stockroom/main/bootstrap.ps1 | iex
 #
-# Clones (or updates) this repo into %USERPROFILE%\kicad-setup, installing Git with winget if needed,
+# Clones (or updates) this repo into %USERPROFILE%\stockroom, installing Git with winget if needed,
 # then runs install.ps1. Run the same line again later to update everything.
 $ErrorActionPreference = 'Stop'
-$url = 'https://github.com/gbradham/kicad-setup.git'
-$dest = if ($env:KICAD_SETUP_DIR) { $env:KICAD_SETUP_DIR } else { Join-Path $env:USERPROFILE 'kicad-setup' }
+$url = 'https://github.com/gbradham/stockroom.git'
+$dest = if ($env:STOCKROOM_DIR) { $env:STOCKROOM_DIR } else { Join-Path $env:USERPROFILE 'stockroom' }
 
 if (-not (Get-Command git -ErrorAction SilentlyContinue)) {
   if (-not (Get-Command winget -ErrorAction SilentlyContinue)) { throw 'Install Git (https://git-scm.com) and run this again.' }

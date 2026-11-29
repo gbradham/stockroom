@@ -173,9 +173,9 @@ class Run(object):
 
 
 def ibom_command(kicad):
-    """How to run InteractiveHtmlBom here: through kicad-setup's package folder, or an installed copy."""
+    """How to run InteractiveHtmlBom here: through Stockroom's package folder, or an installed copy."""
     py = kicad.python or sys.executable
-    deps = os.environ.get("KICAD_SETUP_DEPS") or kicadenv.deps_dir(kicad)
+    deps = os.environ.get("STOCKROOM_DEPS") or kicadenv.deps_dir(kicad)
     if os.path.isdir(os.path.join(deps, "InteractiveHtmlBom")):
         return [py, os.path.join(os.path.dirname(os.path.abspath(__file__)), "launch.py"), deps,
                 "InteractiveHtmlBom.generate_interactive_bom:main"]
@@ -277,7 +277,7 @@ def build(args):
     if pcb and "ibom" not in skip:
         cmd = ibom_command(kicad)
         if not cmd:
-            print("  skip ibom: InteractiveHtmlBom is not installed (run the kicad-setup installer)")
+            print("  skip ibom: InteractiveHtmlBom is not installed (run the Stockroom installer)")
         else:
             env = dict(os.environ, INTERACTIVE_HTML_BOM_CLI_MODE="1", INTERACTIVE_HTML_BOM_NO_DISPLAY="1")
             r = subprocess.run(cmd + ["--no-browser", "--dest-dir", out, "--name-format", "%f_ibom",

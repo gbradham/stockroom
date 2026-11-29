@@ -14,7 +14,7 @@ import sys
 
 WIN = sys.platform == "win32"
 MAC = sys.platform == "darwin"
-SETUP_NAME = "kicad-setup"
+SETUP_NAME = "stockroom"
 
 
 def _version_key(path):
@@ -116,7 +116,7 @@ def find():
 
 
 def setup_home():
-    """Where kicad-setup keeps its Python packages and launchers (per user, no admin rights needed)."""
+    """Where Stockroom keeps its Python packages and launchers (per user, no admin rights needed)."""
     if WIN:
         return os.path.join(os.environ.get("LOCALAPPDATA", os.path.expanduser("~")), SETUP_NAME)
     return os.path.join(os.environ.get("XDG_DATA_HOME") or os.path.join(os.path.expanduser("~"), ".local", "share"),
@@ -129,7 +129,7 @@ SYMBOLS, FOOTPRINTS, MODELS, DATASHEETS = "Symbols", "Footprints", "3D Models", 
 
 def library_dir():
     """Your parts library, the Stockroom: Documents/Stockroom, or $KPART_LIB_DIR. KiCad finds it through the
-    ${KICAD_SETUP_LIB} path variable the installer sets. Inside it:
+    ${STOCKROOM_LIB} path variable the installer sets. Inside it:
         Symbols/<Library>.kicad_sym    Footprints/<Library>.pretty/    3D Models/    Datasheets/"""
     env = os.environ.get("KPART_LIB_DIR")
     if env:

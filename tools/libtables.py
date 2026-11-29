@@ -1,7 +1,7 @@
 """Edit KiCad's global library tables (sym-lib-table, fp-lib-table) and path variables (kicad_common.json).
 
 Only rows whose description contains MARK are ever replaced or removed, so libraries you added yourself are
-safe. The first edit of each file keeps a copy of the original next to it (<file>.kicad-setup.bak).
+safe. The first edit of each file keeps a copy of the original next to it (<file>.stockroom.bak).
 """
 import io
 import json
@@ -13,8 +13,9 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import kicadenv  # noqa: E402
 
-MARK = "kicad-setup"
-LIB_VAR = "KICAD_SETUP_LIB"
+MARK = "stockroom"
+OURS = r"(?:stockroom|kicad-setup)"     # rows we made, including those from when this tool was "kicad-setup"
+LIB_VAR = "STOCKROOM_LIB"
 
 
 def lib_row(name, uri, descr):
@@ -22,7 +23,7 @@ def lib_row(name, uri, descr):
 
 
 def _backup(path):
-    bak = path + ".kicad-setup.bak"
+    bak = path + ".stockroom.bak"
     if not os.path.exists(bak):
         shutil.copyfile(path, bak)
 
@@ -32,7 +33,7 @@ def set_row(path, name, row, dry=False):
     "removed", "foreign" (a library of that name that we didn't add exists; left alone)."""
     with io.open(path, encoding="utf-8") as f:
         text = f.read()
-    ours = re.compile(r'^[ \t]*\(lib \(name "?%s"?\).*%s.*\)[ \t]*\r?\n' % (re.escape(name), MARK), re.M)
+    ours = re.compile(r'^[ \t]*\(lib \(name "?%s"?\).*%s.*\)[ \t]*\r?\n' % (re.escape(name), OURS), re.M)
     new = ours.sub("", text)
     if row is not None:
         if re.search(r'\(name "?%s"?\)' % re.escape(name), new):
@@ -52,7 +53,7 @@ def our_rows(path):
     """Names of the rows we added."""
     with io.open(path, encoding="utf-8") as f:
         text = f.read()
-    return re.findall(r'^[ \t]*\(lib \(name "?([^")]+)"?\).*%s' % MARK, text, re.M)
+    return re.findall(r'^[ \t]*\(lib \(name "?([^")]+)"?\).*%s' % OURS, text, re.M)
 
 
 def set_path_var(config_dir, value, name=LIB_VAR, dry=False):
@@ -80,7 +81,7 @@ def set_path_var(config_dir, value, name=LIB_VAR, dry=False):
 
 def register(config_dir, name, dry=False):
     """Register library `name` (Symbols/<name>.kicad_sym and Footprints/<name>.pretty under
-    ${KICAD_SETUP_LIB}) in both global tables. Returns {table: result}."""
+    ${STOCKROOM_LIB}) in both global tables. Returns {table: result}."""
     descr = "%s library from %s" % (name, MARK)
     out = {}
     for table, uri in (("sym-lib-table", "${%s}/%s/%s.kicad_sym" % (LIB_VAR, kicadenv.SYMBOLS, name)),
