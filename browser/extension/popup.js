@@ -93,6 +93,9 @@ async function loadLibraries() {
   $("helper").textContent = "ready";
   $("helper").className = "pill ok";
   $("helper").title = "Libraries in " + reply.lib_dir;
+  if (reply.datasheet_dir) {
+    document.querySelector('input[value="datasheet"]').parentElement.title = "Saved to " + reply.datasheet_dir;
+  }
   const { prefs = {} } = await chrome.storage.local.get("prefs");
   const sel = $("library");
   sel.innerHTML = "";

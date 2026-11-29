@@ -69,7 +69,8 @@ def handle(msg, lib_dir):
     cmd = msg.get("cmd")
     if cmd == "hello":
         libs = [{"name": n, "parts": len(kpart.library_parts(lib_dir, n))} for n in kpart.libraries(lib_dir)]
-        return {"version": VERSION, "lib_dir": lib_dir, "libraries": libs, "default": kpart.DEFAULT_LIBRARY}
+        return {"version": VERSION, "lib_dir": lib_dir, "datasheet_dir": kicadenv.datasheet_dir(),
+                "libraries": libs, "default": kpart.DEFAULT_LIBRARY}
     if cmd == "list":
         return {"parts": kpart.library_parts(lib_dir, msg.get("library") or kpart.DEFAULT_LIBRARY)}
     if cmd == "new_library":

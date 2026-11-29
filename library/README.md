@@ -8,7 +8,6 @@ Your own symbols, footprints and 3D models, in git so every computer has the sam
 | `Personal.pretty/` | footprints, one `.kicad_mod` each | the **Personal** footprint library |
 | `3d/` | STEP / WRL models for those footprints | `${KICAD_SETUP_LIB}/3d/<file>.step` |
 | `<Other>.kicad_sym`, `<Other>.pretty/` | more libraries (`kpart --new-library`, or *New library…* in the button) | the **<Other>** libraries |
-| `datasheets/` | PDFs, not committed (`kpart --datasheets` re-downloads them) | `${KICAD_SETUP_LIB}/datasheets/<file>.pdf` |
 
 The installer registers both libraries in KiCad's global tables through the `${KICAD_SETUP_LIB}` path
 variable (Preferences > Configure Paths), which points here. Clone this repo somewhere else and run the
@@ -28,3 +27,6 @@ the symbol with File > Import Symbol and copy the `.kicad_mod` into `Personal.pr
 
 Keep project-only parts (a custom connector for one board) in that project's own library instead, so the
 project still opens on a computer without this repo.
+
+Datasheets aren't kept here: they go to `Documents/Add to KiCad/Datasheets` (`${KICAD_SETUP_DATASHEETS}`), and
+`kpart --datasheets` re-downloads any a computer is missing.

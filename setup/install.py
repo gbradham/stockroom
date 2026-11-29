@@ -215,6 +215,11 @@ def step_libraries(ctx):
     lib = LIB_DIR.replace("\\", "/")
     changed = libtables.set_path_var(cfg, lib, dry=ctx.dry)
     ctx.say("%s ${%s} = %s" % ("set" if changed else "unchanged", libtables.LIB_VAR, lib))
+    ds = kicadenv.datasheet_dir().replace("\\", "/")
+    if not ctx.dry:
+        os.makedirs(ds, exist_ok=True)
+    changed = libtables.set_path_var(cfg, ds, name=kicadenv.DATASHEET_VAR, dry=ctx.dry)
+    ctx.say("%s ${%s} = %s" % ("set" if changed else "unchanged", kicadenv.DATASHEET_VAR, ds))
     wanted = repo_libraries()
     for name in wanted:
         res = libtables.register(cfg, name, dry=ctx.dry)
@@ -239,6 +244,7 @@ def unstep_libraries(ctx):
             libtables.set_row(os.path.join(cfg, table), name, None, dry=ctx.dry)
             ctx.say("remove %s from %s" % (name, table))
     libtables.set_path_var(cfg, None, dry=ctx.dry)
+    libtables.set_path_var(cfg, None, name=kicadenv.DATASHEET_VAR, dry=ctx.dry)   # the PDFs themselves stay
 
 
 # ---------------------------------------------------------------- commands

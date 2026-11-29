@@ -104,11 +104,13 @@ What lands where (`library/` is `${KICAD_SETUP_LIB}` in KiCad):
 | `<Library>.kicad_sym` | the symbol, its Footprint field pointing at `<Library>:<footprint>`, with `MPN`, `Manufacturer`, `DigiKey`/`Mouser`, `Datasheet` and `Datasheet URL` fields |
 | `<Library>.pretty/` | the footprint, its 3D model linked as `${KICAD_SETUP_LIB}/3d/<model>` (STEP preferred), so it shows in the 3D viewer and in `kfab`'s STEP export on every computer |
 | `3d/` | the STEP / WRL models |
-| `datasheets/` | the PDFs. Press **D** on a part in the schematic to open its datasheet, offline. |
 
-**Datasheets aren't committed**: the repo is public, datasheets are the manufacturers' copyrighted files, and
-they add up. Each symbol keeps the web link in `Datasheet URL`; on another computer run `kpart --datasheets`
-to download any it's missing.
+
+**Datasheets** go to **Documents/Add to KiCad/Datasheets**, outside the repo: the repo is public, datasheets are
+the manufacturers' copyrighted files, and they add up. Symbols point at them through the
+`${KICAD_SETUP_DATASHEETS}` path variable, so press **D** on a part in the schematic to open its datasheet,
+offline. Each symbol also keeps the web link in `Datasheet URL`; on another computer run `kpart --datasheets`
+to download any it's missing. (Set `KPART_DATASHEET_DIR` and rerun the installer to use another folder.)
 
 A part already in the library is kept unless you tick *Replace existing*, so your own fixes survive. Check
 pin 1, the pads and the pinout of a new part against its datasheet before ordering a board.

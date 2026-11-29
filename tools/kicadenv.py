@@ -123,6 +123,19 @@ def setup_home():
                         SETUP_NAME)
 
 
+DATASHEET_FOLDER = ("Add to KiCad", "Datasheets")
+DATASHEET_VAR = "KICAD_SETUP_DATASHEETS"
+
+
+def datasheet_dir():
+    """Where datasheet PDFs are kept: Documents/Add to KiCad/Datasheets, or $KPART_DATASHEET_DIR. KiCad finds
+    them through the ${KICAD_SETUP_DATASHEETS} path variable the installer sets."""
+    env = os.environ.get("KPART_DATASHEET_DIR")
+    if env:
+        return os.path.abspath(os.path.expanduser(env))
+    return os.path.join(_documents(), *DATASHEET_FOLDER)
+
+
 def deps_dir(kicad):
     """Packages (KiKit, iBOM) are installed here, one folder per KiCad major version and Python version."""
     tag = "kicad%d" % kicad.major

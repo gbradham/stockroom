@@ -38,7 +38,9 @@ const read = (p) => (fs.existsSync(p) ? fs.readFileSync(p, "utf8") : "");
   execFileSync(PY, [path.join(ROOT, "tests", "fixtures", "vendor_zips.py"), path.join(tmp, "zips")]);
 
   // register the helper as the installer's browser step does, for this fake home and the test profile
-  const env = { ...process.env, HOME: home, XDG_CONFIG_HOME: path.join(home, ".config"), KPART_LIB_DIR: lib };
+  const dsDir = path.join(home, "Documents", "Add to KiCad", "Datasheets");
+  const env = { ...process.env, HOME: home, XDG_CONFIG_HOME: path.join(home, ".config"), KPART_LIB_DIR: lib,
+                KPART_DATASHEET_DIR: dsDir };
   execFileSync(PY, ["-c", `
 import sys; sys.path[:0] = [${JSON.stringify(path.join(ROOT, "setup"))}, ${JSON.stringify(path.join(ROOT, "tools"))}]
 import install
@@ -106,12 +108,13 @@ install.step_browser(ctx)
     const power = path.join(lib, "Power.kicad_sym");
     await until("import into Power", () => read(power).includes('"Power:QFN50P700X700X90-57N"'));
     const sym = read(power);
-    for (const want of ['"MPN"', '"RP2040"', '"DigiKey"', '"2648-RP2040TR13CT-ND"', "${KICAD_SETUP_LIB}/datasheets/RP2040.pdf", '"Datasheet URL"']) {
+    for (const want of ['"MPN"', '"RP2040"', '"DigiKey"', '"2648-RP2040TR13CT-ND"', "${KICAD_SETUP_DATASHEETS}/RP2040.pdf", '"Datasheet URL"']) {
       assert(sym.includes(want), "symbol has " + want);
     }
     assert(fs.existsSync(path.join(lib, "Power.pretty", "QFN50P700X700X90-57N.kicad_mod")), "footprint stored");
     assert(fs.existsSync(path.join(lib, "3d", "RP2040.step")), "3D model stored");
-    assert(read(path.join(lib, "datasheets", "RP2040.pdf")).startsWith("%PDF"), "datasheet stored");
+    assert(read(path.join(dsDir, "RP2040.pdf")).startsWith("%PDF"), "datasheet stored in Documents/Add to KiCad/Datasheets");
+    assert(!fs.existsSync(path.join(lib, "datasheets")), "no datasheets in the repo");
     const last = await until("result", () => sw.evaluate(async () => (await chrome.storage.local.get("last")).last));
     assert(last.reply.ok, "import reported ok: " + JSON.stringify(last.reply));
     assert.strictEqual(await sw.evaluate(() => chrome.action.getBadgeText({})), "✓");
@@ -157,7 +160,7 @@ install.step_browser(ctx)
     const personal = path.join(lib, "Personal.kicad_sym");
     await until("import into Personal", () => read(personal).includes('"Personal:QFN50P700X700X90-57N"'));
     assert(read(personal).includes('"358-SC0914(13)"'), "Mouser part number field");
-    assert(!read(personal).includes("datasheets/"), "no datasheet when unticked");
+    assert(!/"Personal:QFN[^]*KICAD_SETUP_DATASHEETS/.test(read(personal)), "no datasheet when unticked");
     console.log("extension e2e: all checks passed");
   } catch (e) {
     failed = true;

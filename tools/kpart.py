@@ -16,9 +16,11 @@ Where things go (library/ is ${KICAD_SETUP_LIB} in KiCad):
                                     Manufacturer, Datasheet and distributor part number fields
     <Library>.pretty/               the footprint, its 3D model linked as ${KICAD_SETUP_LIB}/3d/<model>
     3d/                             STEP (preferred) and WRL models
-    datasheets/                     PDFs. Not committed (they're the manufacturers' copyrighted files, and
-                                    big): the symbol keeps the web link in "Datasheet URL", and
-                                    `kpart --datasheets` fetches them again on another computer.
+
+Datasheets go to Documents/Add to KiCad/Datasheets (outside the repo: they're the manufacturers' copyrighted
+files, and big), linked as ${KICAD_SETUP_DATASHEETS}/<MPN>.pdf. The symbol also keeps the web link in
+"Datasheet URL", so `kpart --datasheets` fetches them again on another computer. $KPART_DATASHEET_DIR moves
+the folder (rerun the installer after, so KiCad follows).
 
 A part already in the library is kept unless you pass --overwrite, so your own fixes survive.
 Pick the "KiCad 6 or newer" format when the download page asks; KiCad 5 symbols are converted when the
@@ -384,43 +386,55 @@ def fetch(url, dest):
     os.replace(dest + ".part", dest)
 
 
-def store_datasheet(lib_dir, stem, pdf=None, url=None):
-    """Put a datasheet in datasheets/<stem>.pdf from a local file or a URL. Returns the field value."""
-    d = os.path.join(lib_dir, "datasheets")
+DS_VAR = kicadenv.DATASHEET_VAR
+
+
+def store_datasheet(stem, pdf=None, url=None):
+    """Put a datasheet in the datasheet folder as <stem>.pdf, from a local file or a URL. Returns the
+    Datasheet field value (${KICAD_SETUP_DATASHEETS}/<stem>.pdf)."""
+    d = kicadenv.datasheet_dir()
     os.makedirs(d, exist_ok=True)
     dest = os.path.join(d, safe_name(stem) + ".pdf")
     if pdf:
         with open(pdf, "rb") as f:
             if not f.read(5).startswith(b"%PDF"):
                 raise Failed("%s isn't a PDF" % pdf)
-        shutil.copyfile(pdf, dest)
+        if os.path.abspath(pdf) != os.path.abspath(dest):
+            shutil.copyfile(pdf, dest)
     elif url:
         fetch(url, dest)
     else:
         return None
-    return "${%s}/datasheets/%s" % (LIB_VAR, os.path.basename(dest))
+    return "${%s}/%s" % (DS_VAR, os.path.basename(dest))
+
+
+def local_datasheet(field, lib_dir):
+    """The file a Datasheet field points at, if it's one of ours (or None)."""
+    for prefix, folder in (("${%s}/" % DS_VAR, kicadenv.datasheet_dir()),
+                           ("${%s}/datasheets/" % LIB_VAR, os.path.join(lib_dir, "datasheets"))):  # older imports
+        if field.startswith(prefix):
+            return os.path.join(folder, field[len(prefix):])
+    return None
 
 
 def fetch_missing_datasheets(lib_dir):
-    """For every symbol whose Datasheet is a local ${KICAD_SETUP_LIB}/datasheets/ file that's missing here,
-    download it again from its "Datasheet URL"."""
+    """For every symbol whose Datasheet is one of our local files that's missing on this computer, download
+    it again from its "Datasheet URL"."""
     got, failed = [], []
     for lib in libraries(lib_dir):
         text = read(os.path.join(lib_dir, lib + ".kicad_sym"))
         for name, s, e in top_level_symbols(text):
             block = text[s:e]
-            ds, url = get_property(block, "Datasheet") or "", get_property(block, "Datasheet URL") or ""
-            prefix = "${%s}/datasheets/" % LIB_VAR
-            if ds.startswith(prefix) and url:
-                dest = os.path.join(lib_dir, "datasheets", ds[len(prefix):])
-                if os.path.exists(dest):
-                    continue
-                os.makedirs(os.path.dirname(dest), exist_ok=True)
-                try:
-                    fetch(url, dest)
-                    got.append(name)
-                except Exception as e:  # noqa: BLE001 (report and carry on)
-                    failed.append("%s (%s)" % (name, e))
+            url = get_property(block, "Datasheet URL") or ""
+            dest = local_datasheet(get_property(block, "Datasheet") or "", lib_dir)
+            if not dest or not url or os.path.exists(dest):
+                continue
+            os.makedirs(os.path.dirname(dest), exist_ok=True)
+            try:
+                fetch(url, dest)
+                got.append(name)
+            except Exception as e:  # noqa: BLE001 (report and carry on)
+                failed.append("%s (%s)" % (name, e))
     return got, failed
 
 
@@ -498,7 +512,7 @@ def import_part(lib_dir, library=DEFAULT_LIBRARY, zip_path=None, want=PARTS, met
         if "datasheet" in want and (datasheet_file or meta.get("datasheet_url")):
             stem = meta.get("mpn") or os.path.splitext(os.path.basename(datasheet_file or "datasheet"))[0]
             try:
-                ds_field = store_datasheet(lib_dir, stem, datasheet_file,
+                ds_field = store_datasheet(stem, datasheet_file,
                                            None if datasheet_file else meta.get("datasheet_url"))
                 rep["datasheet"] = os.path.basename(ds_field)
             except Exception as e:  # noqa: BLE001
@@ -619,9 +633,12 @@ def main(argv=None):
     p.add_argument("--list", action="store_true", help="list the libraries and their parts")
     p.add_argument("--new-library", metavar="NAME", help="create (and register in KiCad) a new library")
     p.add_argument("--datasheets", action="store_true", help="download datasheets missing on this computer")
+    p.add_argument("--datasheet-dir", help="datasheet folder (default: Documents/Add to KiCad/Datasheets)")
     p.add_argument("--lib-dir", default=lib_dir_default(), help="library folder (default: this repo's library/)")
     a = p.parse_args(argv)
     lib_dir = os.path.abspath(a.lib_dir)
+    if a.datasheet_dir:
+        os.environ["KPART_DATASHEET_DIR"] = a.datasheet_dir
     try:
         if a.new_library:
             print("kpart: " + create_library(lib_dir, a.new_library))

@@ -27,9 +27,16 @@ class KPart(unittest.TestCase):
         with open(self.pdf, "wb") as f:
             f.write(b"%PDF-1.4 test\n")
         kpart._kicad[:] = [None]   # don't depend on an installed kicad-cli here
+        self.ds_dir = os.path.join(self.tmp, "Documents", "Add to KiCad", "Datasheets")
+        self._old_ds = os.environ.get("KPART_DATASHEET_DIR")
+        os.environ["KPART_DATASHEET_DIR"] = self.ds_dir
 
     def tearDown(self):
         kpart._kicad[:] = []
+        if self._old_ds is None:
+            os.environ.pop("KPART_DATASHEET_DIR", None)
+        else:
+            os.environ["KPART_DATASHEET_DIR"] = self._old_ds
         shutil.rmtree(self.tmp)
 
     def read(self, *p):
@@ -51,14 +58,15 @@ class KPart(unittest.TestCase):
         self.assertEqual(kpart.get_property(block, "MPN"), "RP2040")
         self.assertEqual(kpart.get_property(block, "Manufacturer"), "Raspberry Pi")
         self.assertEqual(kpart.get_property(block, "DigiKey"), "2648-RP2040TR13CT-ND")
-        self.assertEqual(kpart.get_property(block, "Datasheet"), "${KICAD_SETUP_LIB}/datasheets/RP2040.pdf")
+        self.assertEqual(kpart.get_property(block, "Datasheet"), "${KICAD_SETUP_DATASHEETS}/RP2040.pdf")
         self.assertEqual(kpart.get_property(block, "Datasheet URL"), "https://example.com/rp2040.pdf")
         self.assertTrue(sym.startswith("(kicad_symbol_lib") and sym.rstrip().endswith(")"))
         fp = self.read("Personal.pretty", "QFN50P700X700X90-57N.kicad_mod")
         self.assertIn('(model "${KICAD_SETUP_LIB}/3d/%s"' % model, fp)
         self.assertEqual(fp.count("(model"), 1)
         self.assertTrue(os.path.exists(os.path.join(self.lib, "3d", model)))
-        self.assertTrue(os.path.exists(os.path.join(self.lib, "datasheets", "RP2040.pdf")))
+        self.assertTrue(os.path.exists(os.path.join(self.ds_dir, "RP2040.pdf")))
+        self.assertFalse(os.path.exists(os.path.join(self.lib, "datasheets")), "nothing in the repo")
 
     def test_snapmagic(self):
         rep = self.imp("snapmagic")
@@ -132,7 +140,21 @@ class KPart(unittest.TestCase):
             f.write(b"%PDF-1.7 new\n")
         rep = kpart.import_part(self.lib, "Personal", None, want=("datasheet",), meta=META, datasheet_file=other)
         self.assertEqual(rep["datasheet"], "RP2040.pdf")
-        self.assertIn("${KICAD_SETUP_LIB}/datasheets/RP2040.pdf", self.read("Personal.kicad_sym"))
+        self.assertIn("${KICAD_SETUP_DATASHEETS}/RP2040.pdf", self.read("Personal.kicad_sym"))
+
+    def test_local_datasheet_paths(self):
+        self.assertEqual(kpart.local_datasheet("${KICAD_SETUP_DATASHEETS}/X.pdf", self.lib),
+                         os.path.join(self.ds_dir, "X.pdf"))
+        self.assertEqual(kpart.local_datasheet("${KICAD_SETUP_LIB}/datasheets/Y.pdf", self.lib),
+                         os.path.join(self.lib, "datasheets", "Y.pdf"))
+        self.assertIsNone(kpart.local_datasheet("https://example.com/x.pdf", self.lib))
+
+    def test_default_datasheet_folder(self):
+        import kicadenv
+        os.environ.pop("KPART_DATASHEET_DIR")
+        self.assertTrue(kicadenv.datasheet_dir().endswith(os.path.join("Add to KiCad", "Datasheets")))
+        self.assertIn("Documents", kicadenv.datasheet_dir())
+        os.environ["KPART_DATASHEET_DIR"] = self.ds_dir
 
     def test_not_a_pdf(self):
         bad = os.path.join(self.tmp, "x.pdf")
