@@ -108,6 +108,12 @@ class KPart(unittest.TestCase):
     def test_rejects_bad_ids(self):
         self.assertEqual(kpart.main(["2040", "--library", self.lib]), 2)
 
+    def test_multiline_fields_as_easyeda2kicad_writes_them(self):
+        text = '(symbol "X"\n    (property\n      "LCSC Part"\n      "C2040"\n      (at 0 0 0)\n    )\n  )'
+        out = kpart.tidy_fields(text)
+        self.assertIn('(property\n      "LCSC"\n      "C2040"', out)
+        self.assertNotIn("LCSC Part", out)
+
     def test_list(self):
         kpart.install_parts(self.stage(), self.lib, overwrite=False)
         self.assertEqual(kpart.main(["--list", "--library", self.lib]), 0)

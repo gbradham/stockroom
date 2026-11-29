@@ -106,7 +106,7 @@ def merge_symbols(lib_text, new_text, overwrite):
 
 def tidy_fields(text):
     """easyeda2kicad's "LCSC Part" field becomes "LCSC", the name kfab's BOM (and JLCPCB) use."""
-    return text.replace('(property "LCSC Part"', '(property "LCSC"')
+    return re.sub(r'\(property(\s+)"LCSC Part"', r'(property\1"LCSC"', text)
 
 
 def relink_model(fp_text, models_dir):
@@ -209,7 +209,7 @@ def list_library(lib_dir):
                                                                           "*.kicad_mod")))
     print("%d symbol(s):" % len(syms))
     for name, s, e in syms:
-        m = re.search(r'\(property "LCSC" "([^"]*)"', text[s:e])
+        m = re.search(r'\(property\s+"LCSC"\s+"([^"]*)"', text[s:e])
         print("  %-40s %s" % (name, m.group(1) if m else ""))
     print("%d footprint(s):" % len(fps))
     for fp in fps:

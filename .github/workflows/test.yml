@@ -32,8 +32,12 @@ jobs:
         run: apt-get update -qq && apt-get install -y -qq python3-pip >/dev/null
       - name: install.sh
         run: KICAD_SETUP_NO_KICAD=1 sh install.sh
-      - name: plugin loader imports inside KiCad's Python
-        run: python3 -c "import sys, glob, os; sys.path[:0] = glob.glob(os.path.expanduser('~/.local/share/kicad/*/scripting/plugins')); import pcbnew, kicad_setup_plugins"
+      - name: plugin loader is valid, and its plugins import beside pcbnew
+        # registering toolbar buttons needs a running KiCad window (KiCad aborts otherwise),
+        # so this imports the plugin modules without registering them
+        run: |
+          python3 -m py_compile ~/.local/share/kicad/*/scripting/plugins/kicad_setup_plugins/__init__.py
+          INTERACTIVE_HTML_BOM_CLI_MODE=1 python3 -c "import sys, glob, os; sys.path += glob.glob(os.path.expanduser('~/.local/share/kicad-setup/deps/*')); import pcbnew, InteractiveHtmlBom.ecad.kicad, kikit.actionPlugins.panelize"
       - name: kfab on the template (PCBWay)
         run: ~/.local/bin/kfab templates/pcbway-2layer -o /tmp/fab
       - name: kfab on the template (JLCPCB)
@@ -51,10 +55,10 @@ jobs:
         run: |
           cp -r library /tmp/lib
           ~/.local/bin/kpart C2040 --library /tmp/lib
-          grep -q '(property "LCSC" "C2040"' /tmp/lib/Personal.kicad_sym
+          ~/.local/bin/kpart --list --library /tmp/lib | grep C2040
+          ! grep -q "LCSC Part" /tmp/lib/Personal.kicad_sym
           grep -q 'KICAD_SETUP_LIB}/3d/' /tmp/lib/Personal.pretty/*.kicad_mod
           ls /tmp/lib/3d/*.step
-          ~/.local/bin/kpart --list --library /tmp/lib
       - name: the imported part passes KiCad's own library checks
         run: |
           kicad-cli sym upgrade /tmp/lib/Personal.kicad_sym -o /tmp/lib/upgraded.kicad_sym
@@ -94,4 +98,5 @@ jobs:
           Copy-Item -Recurse library "$env:RUNNER_TEMP\lib"
           & "$env:LOCALAPPDATA\kicad-setup\bin\kpart.cmd" C2040 --library "$env:RUNNER_TEMP\lib"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          if (-not (Select-String -Path "$env:RUNNER_TEMP\lib\Personal.kicad_sym" -Pattern '"LCSC" "C2040"' -Quiet)) { throw 'C2040 missing' }
+          $list = & "$env:LOCALAPPDATA\kicad-setup\bin\kpart.cmd" --list --library "$env:RUNNER_TEMP\lib" | Out-String
+          if ($list -notmatch 'C2040') { throw "C2040 missing from kpart --list:`n$list" }
