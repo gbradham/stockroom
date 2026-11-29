@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""The local helper behind the "Add to KiCad" Chrome extension (Chrome's native messaging).
+"""The local helper behind the "Add to Stockroom" Chrome extension (Chrome's native messaging).
 
 Chrome starts it when the extension sends a message and talks JSON over stdin/stdout, each message prefixed
 with its length (4 bytes, native byte order). Only the kicad-setup extension may start it: the installer
 registers it with that extension's ID as the one allowed origin.
 
 Requests ({"cmd": ...}) and replies ({"ok": true, ...} or {"ok": false, "error": "..."}):
-    hello                                   -> version, library folder, libraries with their part counts
+    hello                                   -> version, Stockroom folder, sync (none/local/remote), libraries
     list         library                    -> parts in a library
     new_library  name                       -> creates and registers it
     import       zip?, datasheet_file?, library, want[], meta{}, overwrite, commit, push
@@ -68,8 +68,9 @@ def _existing_file(path, label):
 def handle(msg, lib_dir):
     cmd = msg.get("cmd")
     if cmd == "hello":
+        kpart.init_library(lib_dir)      # first use: create the Stockroom if the installer hasn't
         libs = [{"name": n, "parts": len(kpart.library_parts(lib_dir, n))} for n in kpart.libraries(lib_dir)]
-        return {"version": VERSION, "lib_dir": lib_dir, "datasheet_dir": kicadenv.datasheet_dir(),
+        return {"version": VERSION, "lib_dir": lib_dir, "sync": kpart.sync_status(lib_dir),
                 "libraries": libs, "default": kpart.DEFAULT_LIBRARY}
     if cmd == "list":
         return {"parts": kpart.library_parts(lib_dir, msg.get("library") or kpart.DEFAULT_LIBRARY)}

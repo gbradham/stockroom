@@ -31,16 +31,17 @@ const read = (p) => (fs.existsSync(p) ? fs.readFileSync(p, "utf8") : "");
 (async () => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "kicad-ext-"));
   const home = path.join(tmp, "home");
-  const lib = path.join(tmp, "library");
+  const lib = path.join(home, "Documents", "Stockroom");
   const profile = path.join(tmp, "profile");
   fs.mkdirSync(path.join(home, ".config", "chromium"), { recursive: true });
-  fs.cpSync(path.join(ROOT, "library"), lib, { recursive: true });
   execFileSync(PY, [path.join(ROOT, "tests", "fixtures", "vendor_zips.py"), path.join(tmp, "zips")]);
 
   // register the helper as the installer's browser step does, for this fake home and the test profile
-  const dsDir = path.join(home, "Documents", "Add to KiCad", "Datasheets");
   const env = { ...process.env, HOME: home, XDG_CONFIG_HOME: path.join(home, ".config"), KPART_LIB_DIR: lib,
-                KPART_DATASHEET_DIR: dsDir };
+                GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t" };
+  // a Stockroom without a sync repo: a local git repo, so Commit works and Push is unavailable
+  execFileSync(PY, [path.join(ROOT, "tools", "kpart.py"), "--init", "--lib-dir", lib], { env });
+  execFileSync("git", ["init", "-q", lib]);
   execFileSync(PY, ["-c", `
 import sys; sys.path[:0] = [${JSON.stringify(path.join(ROOT, "setup"))}, ${JSON.stringify(path.join(ROOT, "tools"))}]
 import install
@@ -82,6 +83,9 @@ install.step_browser(ctx)
     await popup.setViewportSize({ width: 360, height: 720 });
     await popup.goto(`chrome-extension://${extId}/popup.html?tab=${dkTab}`);
     await until("helper ready", async () => (await popup.textContent("#helper")) === "ready");
+    assert.strictEqual(await popup.textContent("h1"), "Add to Stockroom");
+    assert(await popup.isDisabled("#push"), "Push is off when the Stockroom has no sync repo");
+    assert(await popup.isEnabled("#commit"), "Commit works in a local Stockroom");
     assert.strictEqual(await popup.inputValue("#mpn"), "RP2040");
     assert.strictEqual(await popup.inputValue("#manufacturer"), "Raspberry Pi");
     assert.strictEqual(await popup.inputValue("#distributor"), "DigiKey");
@@ -95,7 +99,7 @@ install.step_browser(ctx)
     await popup.fill("#new-lib-name", "Power");
     await popup.click("#new-lib-create");
     await until("new library", async () => (await popup.inputValue("#library")) === "Power");
-    assert(fs.existsSync(path.join(lib, "Power.kicad_sym")), "Power library created");
+    assert(fs.existsSync(path.join(lib, "Symbols", "Power.kicad_sym")), "Power library created");
     assert.match(await popup.textContent("#go"), /Get models from SnapMagic/);
 
     const snapPage = ctx.waitForEvent("page", (p) => p.url().includes("snapeda.com"));
@@ -105,16 +109,17 @@ install.step_browser(ctx)
     assert.strictEqual(await sw.evaluate(() => chrome.action.getBadgeText({})), "…");
     await snap.click("#download-kicad");
 
-    const power = path.join(lib, "Power.kicad_sym");
+    const power = path.join(lib, "Symbols", "Power.kicad_sym");
     await until("import into Power", () => read(power).includes('"Power:QFN50P700X700X90-57N"'));
     const sym = read(power);
-    for (const want of ['"MPN"', '"RP2040"', '"DigiKey"', '"2648-RP2040TR13CT-ND"', "${KICAD_SETUP_DATASHEETS}/RP2040.pdf", '"Datasheet URL"']) {
+    for (const want of ['"MPN"', '"RP2040"', '"DigiKey"', '"2648-RP2040TR13CT-ND"', "${KICAD_SETUP_LIB}/Datasheets/RP2040.pdf", '"Datasheet URL"']) {
       assert(sym.includes(want), "symbol has " + want);
     }
-    assert(fs.existsSync(path.join(lib, "Power.pretty", "QFN50P700X700X90-57N.kicad_mod")), "footprint stored");
-    assert(fs.existsSync(path.join(lib, "3d", "RP2040.step")), "3D model stored");
-    assert(read(path.join(dsDir, "RP2040.pdf")).startsWith("%PDF"), "datasheet stored in Documents/Add to KiCad/Datasheets");
-    assert(!fs.existsSync(path.join(lib, "datasheets")), "no datasheets in the repo");
+    assert(fs.existsSync(path.join(lib, "Footprints", "Power.pretty", "QFN50P700X700X90-57N.kicad_mod")), "footprint stored");
+    assert(fs.existsSync(path.join(lib, "3D Models", "RP2040.step")), "3D model stored");
+    assert(read(path.join(lib, "Datasheets", "RP2040.pdf")).startsWith("%PDF"), "datasheet stored in the Stockroom");
+    const log = execFileSync("git", ["-C", lib, "log", "--oneline"]).toString();
+    assert(/Add RP2040/.test(log), "the import was committed to the Stockroom: " + log);
     const last = await until("result", () => sw.evaluate(async () => (await chrome.storage.local.get("last")).last));
     assert(last.reply.ok, "import reported ok: " + JSON.stringify(last.reply));
     assert.strictEqual(await sw.evaluate(() => chrome.action.getBadgeText({})), "✓");
@@ -157,10 +162,10 @@ install.step_browser(ctx)
     await p2.selectOption("#recent", recent[0]);
     assert.match(await p2.textContent("#go"), /^Import /);
     await p2.click("#go");
-    const personal = path.join(lib, "Personal.kicad_sym");
+    const personal = path.join(lib, "Symbols", "Personal.kicad_sym");
     await until("import into Personal", () => read(personal).includes('"Personal:QFN50P700X700X90-57N"'));
     assert(read(personal).includes('"358-SC0914(13)"'), "Mouser part number field");
-    assert(!/"Personal:QFN[^]*KICAD_SETUP_DATASHEETS/.test(read(personal)), "no datasheet when unticked");
+    assert(!/Datasheets\/SC0914/.test(read(personal)), "no datasheet when unticked");
     console.log("extension e2e: all checks passed");
   } catch (e) {
     failed = true;

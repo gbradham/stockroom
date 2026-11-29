@@ -8,6 +8,10 @@ import json
 import os
 import re
 import shutil
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import kicadenv  # noqa: E402
 
 MARK = "kicad-setup"
 LIB_VAR = "KICAD_SETUP_LIB"
@@ -75,12 +79,12 @@ def set_path_var(config_dir, value, name=LIB_VAR, dry=False):
 
 
 def register(config_dir, name, dry=False):
-    """Register library `name` (a <name>.kicad_sym and <name>.pretty under ${KICAD_SETUP_LIB}) in both
-    global tables. Returns {table: result}."""
+    """Register library `name` (Symbols/<name>.kicad_sym and Footprints/<name>.pretty under
+    ${KICAD_SETUP_LIB}) in both global tables. Returns {table: result}."""
     descr = "%s library from %s" % (name, MARK)
     out = {}
-    for table, uri in (("sym-lib-table", "${%s}/%s.kicad_sym" % (LIB_VAR, name)),
-                       ("fp-lib-table", "${%s}/%s.pretty" % (LIB_VAR, name))):
+    for table, uri in (("sym-lib-table", "${%s}/%s/%s.kicad_sym" % (LIB_VAR, kicadenv.SYMBOLS, name)),
+                       ("fp-lib-table", "${%s}/%s/%s.pretty" % (LIB_VAR, kicadenv.FOOTPRINTS, name))):
         out[table] = set_row(os.path.join(config_dir, table), name, lib_row(name, uri, descr), dry)
     return out
 

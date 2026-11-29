@@ -31,7 +31,7 @@ jobs:
       - name: pip for KiCad's Python
         run: apt-get update -qq && apt-get install -y -qq python3-pip >/dev/null
       - name: install.sh
-        run: KICAD_SETUP_NO_KICAD=1 sh install.sh
+        run: KICAD_SETUP_NO_KICAD=1 sh install.sh --no-input
       - name: plugin loader is valid, and its plugins import beside pcbnew
         # registering toolbar buttons needs a running KiCad window (KiCad aborts otherwise),
         # so this imports the plugin modules without registering them
@@ -53,7 +53,8 @@ jobs:
         run: ~/.local/bin/trace-calc 17A --oz 2 --rise 20 --length 60mm --vias
       - name: kpart imports Ultra Librarian, SnapMagic and SamacSys style zips (into a copy of the library)
         run: |
-          cp -r library /tmp/lib
+          ls ~/Documents/Stockroom/Symbols/Personal.kicad_sym    # the installer made the Stockroom
+          ~/.local/bin/kpart --init --lib-dir /tmp/lib
           python3 tests/fixtures/vendor_zips.py /tmp/zips
           printf '%%PDF-1.4 test\n' > /tmp/ds.pdf
           for v in snapmagic ultralibrarian samacsys; do
@@ -65,14 +66,14 @@ jobs:
           ~/.local/bin/kpart --list --lib-dir /tmp/lib | tee /tmp/list.txt
           grep -q 'Personal:QFN50P700X700X90-57N' /tmp/list.txt
           grep -q 'Power:QFN50P700X700X90-57N' /tmp/list.txt
-          grep -q 'KICAD_SETUP_LIB}/3d/RP2040.stp' /tmp/lib/Personal.pretty/*.kicad_mod
+          grep -q 'KICAD_SETUP_LIB}/3D Models/RP2040.stp' /tmp/lib/Footprints/Personal.pretty/*.kicad_mod
       - name: the imported parts pass KiCad's own checks (load, upgrade, render)
         run: |
           for lib in Personal Power; do
-            kicad-cli sym upgrade --force /tmp/lib/$lib.kicad_sym -o /tmp/lib/$lib-check.kicad_sym
-            kicad-cli fp upgrade --force /tmp/lib/$lib.pretty -o /tmp/lib/$lib-check.pretty
+            kicad-cli sym upgrade --force /tmp/lib/Symbols/$lib.kicad_sym -o /tmp/lib/$lib-check.kicad_sym
+            kicad-cli fp upgrade --force /tmp/lib/Footprints/$lib.pretty -o /tmp/lib/$lib-check.pretty
             ls /tmp/lib/$lib-check.pretty/*.kicad_mod
-            kicad-cli sym export svg /tmp/lib/$lib.kicad_sym -o /tmp/lib/svg-$lib
+            kicad-cli sym export svg /tmp/lib/Symbols/$lib.kicad_sym -o /tmp/lib/svg-$lib
             ls /tmp/lib/svg-$lib/*.svg
           done
           grep -c '"MPN"' /tmp/lib/Personal-check.kicad_sym
@@ -82,7 +83,7 @@ jobs:
           mkdir -p /tmp/k5 && cd /tmp/k5
           printf 'EESchema-LIBRARY Version 2.4\n#encoding utf-8\nDEF OLD U 0 40 Y Y 1 F N\nF0 "U" 0 200 50 H V C CNN\nF1 "OLD" 0 -200 50 H V C CNN\nF2 "" 0 0 50 H I C CNN\nF3 "" 0 0 50 H I C CNN\nDRAW\nS -100 100 100 -100 0 1 0 N\nX A 1 -200 0 100 R 50 50 1 1 I\nENDDRAW\nENDDEF\n#End Library\n' > OLD.lib
           python3 -c "import zipfile; z=zipfile.ZipFile('old.zip','w'); z.write('OLD.lib')"
-          cp -r $GITHUB_WORKSPACE/library /tmp/k5/lib
+          ~/.local/bin/kpart --init --lib-dir /tmp/k5/lib
           ~/.local/bin/kpart old.zip --lib-dir /tmp/k5/lib --no-datasheet
           ~/.local/bin/kpart --list --lib-dir /tmp/k5/lib | grep OLD
       - name: uninstall
@@ -101,7 +102,7 @@ jobs:
         run: choco install kicad -y --no-progress
       - name: install.ps1
         shell: pwsh
-        run: powershell -NoProfile -ExecutionPolicy Bypass -File install.ps1 -SkipKiCad
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File install.ps1 -SkipKiCad --no-input
       - name: kfab on the template
         shell: pwsh
         run: |
@@ -116,7 +117,8 @@ jobs:
       - name: kpart
         shell: pwsh
         run: |
-          Copy-Item -Recurse library "$env:RUNNER_TEMP\lib"
+          if (-not (Test-Path "$([Environment]::GetFolderPath('MyDocuments'))\Stockroom\Symbols\Personal.kicad_sym")) { throw "installer didn't make the Stockroom" }
+          & "$env:LOCALAPPDATA\kicad-setup\bin\kpart.cmd" --init --lib-dir "$env:RUNNER_TEMP\lib"
           python tests\fixtures\vendor_zips.py "$env:RUNNER_TEMP\zips"
           & "$env:LOCALAPPDATA\kicad-setup\bin\kpart.cmd" "$env:RUNNER_TEMP\zips\ultralibrarian.zip" --lib-dir "$env:RUNNER_TEMP\lib" --mpn RP2040
           if ($LASTEXITCODE) { exit $LASTEXITCODE }

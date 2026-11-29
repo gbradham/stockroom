@@ -1,26 +1,26 @@
 #!/usr/bin/env python3
-"""kpart: put a part's symbol, footprint, 3D model and datasheet into your KiCad library.
+"""kpart: put a part's symbol, footprint, 3D model and datasheet into your Stockroom (your KiCad parts library).
 
     kpart ~/Downloads/ul_RP2040.zip                 import an Ultra Librarian / SnapMagic / SamacSys zip
     kpart part.zip --library Power                  into another library (see --list)
     kpart part.zip --mpn RP2040 --manufacturer "Raspberry Pi" --datasheet https://.../rp2040.pdf
-    kpart part.zip --no-model --overwrite --commit  pick what to store; replace; git-commit
+    kpart part.zip --no-model --overwrite --commit  pick what to store; replace; git-commit (--push to sync)
     kpart --list                                    libraries and the parts in them
     kpart --new-library Power                       a new library, registered in KiCad
     kpart --datasheets                              download any datasheet this computer doesn't have
+    kpart --init                                    create an empty Stockroom (the installer does this)
 
-The Chrome extension (browser/) drives the same code: one click on a DigiKey or Mouser page.
+The "Add to Stockroom" Chrome button (browser/extension) drives the same code from a DigiKey or Mouser page.
 
-Where things go (library/ is ${KICAD_SETUP_LIB} in KiCad):
-    <Library>.kicad_sym             the symbol, its Footprint field set to <Library>:<footprint>, plus MPN,
+The Stockroom is Documents/Stockroom (${KICAD_SETUP_LIB} in KiCad; $KPART_LIB_DIR or --lib-dir moves it):
+    Symbols/<Library>.kicad_sym     the symbol, its Footprint field set to <Library>:<footprint>, plus MPN,
                                     Manufacturer, Datasheet and distributor part number fields
-    <Library>.pretty/               the footprint, its 3D model linked as ${KICAD_SETUP_LIB}/3d/<model>
-    3d/                             STEP (preferred) and WRL models
-
-Datasheets go to Documents/Add to KiCad/Datasheets (outside the repo: they're the manufacturers' copyrighted
-files, and big), linked as ${KICAD_SETUP_DATASHEETS}/<MPN>.pdf. The symbol also keeps the web link in
-"Datasheet URL", so `kpart --datasheets` fetches them again on another computer. $KPART_DATASHEET_DIR moves
-the folder (rerun the installer after, so KiCad follows).
+    Footprints/<Library>.pretty/    the footprint, its 3D model linked as ${KICAD_SETUP_LIB}/3D Models/<model>
+    3D Models/                      STEP (preferred) and WRL models
+    Datasheets/                     PDFs; the symbol also keeps the web link in "Datasheet URL", so
+                                    `kpart --datasheets` can fetch any a computer is missing
+If the Stockroom is a git repo (the installer can link it to your own private GitHub repo), --commit and
+--push sync it to your other computers.
 
 A part already in the library is kept unless you pass --overwrite, so your own fixes survive.
 Pick the "KiCad 6 or newer" format when the download page asks; KiCad 5 symbols are converted when the
@@ -46,7 +46,9 @@ import kicadenv  # noqa: E402
 import libtables  # noqa: E402
 
 LIB_VAR = libtables.LIB_VAR
-DEFAULT_LIB_DIR = os.path.join(os.path.dirname(HERE), "library")
+SYMBOLS, FOOTPRINTS, MODELS, DATASHEETS = kicadenv.SYMBOLS, kicadenv.FOOTPRINTS, kicadenv.MODELS, kicadenv.DATASHEETS
+EMPTY_SYMBOL_LIB = ('(kicad_symbol_lib\n  (version 20231120)\n  (generator "kicad_symbol_editor")\n'
+                    '  (generator_version "8.0")\n)\n')
 DEFAULT_LIBRARY = "Personal"
 PARTS = ("symbol", "footprint", "model", "datasheet")
 MODEL_EXTS = (".step", ".stp", ".wrl")
@@ -174,15 +176,61 @@ def merge_symbol(lib_text, name, block, overwrite):
 # ---------------------------------------------------------------- libraries
 
 def lib_dir_default():
-    return os.path.abspath(os.environ.get("KPART_LIB_DIR", DEFAULT_LIB_DIR))
+    return kicadenv.library_dir()
+
+
+def sym_path(lib_dir, library):
+    return os.path.join(lib_dir, SYMBOLS, library + ".kicad_sym")
+
+
+def pretty_path(lib_dir, library):
+    return os.path.join(lib_dir, FOOTPRINTS, library + ".pretty")
 
 
 def libraries(lib_dir):
-    return sorted(os.path.basename(p)[:-len(".kicad_sym")] for p in glob.glob(os.path.join(lib_dir, "*.kicad_sym")))
+    return sorted(os.path.basename(p)[:-len(".kicad_sym")]
+                  for p in glob.glob(os.path.join(lib_dir, SYMBOLS, "*.kicad_sym")))
+
+
+STOCKROOM_README = """# Stockroom
+
+My KiCad parts library, filled by kicad-setup's *Add to Stockroom* button and `kpart`. KiCad reaches it
+through the `${KICAD_SETUP_LIB}` path variable (Preferences > Configure Paths), which points at this folder.
+
+| Folder | What | In KiCad |
+|---|---|---|
+| `Symbols/<Library>.kicad_sym` | symbols | the symbol library called <Library> |
+| `Footprints/<Library>.pretty/` | footprints | the footprint library called <Library> |
+| `3D Models/` | STEP / WRL models | `${KICAD_SETUP_LIB}/3D Models/<file>` in each footprint |
+| `Datasheets/` | PDFs | `${KICAD_SETUP_LIB}/Datasheets/<file>.pdf` in each symbol (press D) |
+
+Parts downloaded from Ultra Librarian, SnapMagic and SamacSys are licensed for your own use: keep this
+folder, and any repo it syncs to, private.
+"""
+
+
+def init_library(lib_dir):
+    """Create the Stockroom's folders and an empty Personal library where missing. Returns what was made."""
+    made = []
+    for d in (SYMBOLS, FOOTPRINTS, MODELS, DATASHEETS):
+        path = os.path.join(lib_dir, d)
+        if not os.path.isdir(path):
+            os.makedirs(path)
+            made.append(d + "/")
+        if not os.listdir(path):
+            open(os.path.join(path, ".gitkeep"), "a").close()
+    if not libraries(lib_dir):
+        write(sym_path(lib_dir, DEFAULT_LIBRARY), EMPTY_SYMBOL_LIB)
+        os.makedirs(pretty_path(lib_dir, DEFAULT_LIBRARY), exist_ok=True)
+        open(os.path.join(pretty_path(lib_dir, DEFAULT_LIBRARY), ".gitkeep"), "a").close()
+        made.append(DEFAULT_LIBRARY + " library")
+    if not os.path.exists(os.path.join(lib_dir, "README.md")):
+        write(os.path.join(lib_dir, "README.md"), STOCKROOM_README)
+    return made
 
 
 def library_parts(lib_dir, library):
-    path = os.path.join(lib_dir, library + ".kicad_sym")
+    path = sym_path(lib_dir, library)
     with io.open(path, encoding="utf-8") as f:
         text = f.read()
     out = []
@@ -195,21 +243,20 @@ def library_parts(lib_dir, library):
 
 
 def create_library(lib_dir, name, register=True):
-    """A new empty library (<name>.kicad_sym + <name>.pretty), registered in KiCad's global tables."""
+    """A new empty library (Symbols/<name>.kicad_sym + Footprints/<name>.pretty), registered in KiCad."""
     if not NAME_RE.match(name):
         raise Failed("library names are letters, digits, spaces, _ . + - (got %r)" % name)
-    sym = os.path.join(lib_dir, name + ".kicad_sym")
+    init_library(lib_dir)
+    sym = sym_path(lib_dir, name)
     if os.path.exists(sym):
         raise Failed("there is already a %s library" % name)
-    template = os.path.join(lib_dir, DEFAULT_LIBRARY + ".kicad_sym")
-    header = ('(kicad_symbol_lib\n  (version 20231120)\n  (generator "kicad_symbol_editor")\n'
-              '  (generator_version "8.0")\n)\n')
+    header = EMPTY_SYMBOL_LIB
+    template = sym_path(lib_dir, DEFAULT_LIBRARY)
     if os.path.exists(template):
         with io.open(template, encoding="utf-8") as f:
             header = lib_header(f.read())
-    with io.open(sym, "w", encoding="utf-8", newline="\n") as f:
-        f.write(header)
-    pretty = os.path.join(lib_dir, name + ".pretty")
+    write(sym, header)
+    pretty = pretty_path(lib_dir, name)
     os.makedirs(pretty, exist_ok=True)
     open(os.path.join(pretty, ".gitkeep"), "a").close()
     note = "created %s" % name
@@ -342,12 +389,12 @@ def incoming_footprints(found, work):
 
 def model_clause(model_rel):
     return ('  (model %s\n    (offset (xyz 0 0 0))\n    (scale (xyz 1 1 1))\n    (rotate (xyz 0 0 0))\n  )\n'
-            % q("${%s}/3d/%s" % (LIB_VAR, model_rel)))
+            % q("${%s}/%s/%s" % (LIB_VAR, MODELS, model_rel)))
 
 
 def relink_models(fp_text, models):
-    """Point the footprint's 3D model(s) at ${KICAD_SETUP_LIB}/3d/. `models` maps a stem (lower case) to the
-    file name stored in 3d/, STEP preferred. Adds a model line if the footprint has none."""
+    """Point the footprint's 3D model(s) at ${KICAD_SETUP_LIB}/3D Models/. `models` maps a stem (lower case) to
+    the file name stored there, STEP preferred. Adds a model line if the footprint has none."""
     def pick(path):
         stem = os.path.splitext(os.path.basename(path.replace("\\", "/")))[0].lower()
         if stem in models:
@@ -360,7 +407,7 @@ def relink_models(fp_text, models):
         found[0] = True
         path = m.group(2) if m.group(2) is not None else m.group(3)
         name = pick(path)
-        return m.group(1) + q("${%s}/3d/%s" % (LIB_VAR, name)) if name else m.group(0)
+        return m.group(1) + q("${%s}/%s/%s" % (LIB_VAR, MODELS, name)) if name else m.group(0)
 
     text = re.sub(r'(\(\s*model\s+)(?:"((?:[^"\\]|\\.)*)"|([^\s"()]+))', repl, fp_text)
     if not found[0] and models:
@@ -386,13 +433,9 @@ def fetch(url, dest):
     os.replace(dest + ".part", dest)
 
 
-DS_VAR = kicadenv.DATASHEET_VAR
-
-
-def store_datasheet(stem, pdf=None, url=None):
-    """Put a datasheet in the datasheet folder as <stem>.pdf, from a local file or a URL. Returns the
-    Datasheet field value (${KICAD_SETUP_DATASHEETS}/<stem>.pdf)."""
-    d = kicadenv.datasheet_dir()
+def store_datasheet(lib_dir, stem, pdf=None, url=None):
+    """Put a datasheet in Datasheets/<stem>.pdf from a local file or a URL. Returns the Datasheet field value."""
+    d = os.path.join(lib_dir, DATASHEETS)
     os.makedirs(d, exist_ok=True)
     dest = os.path.join(d, safe_name(stem) + ".pdf")
     if pdf:
@@ -405,15 +448,14 @@ def store_datasheet(stem, pdf=None, url=None):
         fetch(url, dest)
     else:
         return None
-    return "${%s}/%s" % (DS_VAR, os.path.basename(dest))
+    return "${%s}/%s/%s" % (LIB_VAR, DATASHEETS, os.path.basename(dest))
 
 
 def local_datasheet(field, lib_dir):
-    """The file a Datasheet field points at, if it's one of ours (or None)."""
-    for prefix, folder in (("${%s}/" % DS_VAR, kicadenv.datasheet_dir()),
-                           ("${%s}/datasheets/" % LIB_VAR, os.path.join(lib_dir, "datasheets"))):  # older imports
+    """The file a Datasheet field points at, if it's one of ours (or None); also reads older versions' forms."""
+    for prefix in ("${%s}/%s/" % (LIB_VAR, DATASHEETS), "${KICAD_SETUP_DATASHEETS}/", "${%s}/datasheets/" % LIB_VAR):
         if field.startswith(prefix):
-            return os.path.join(folder, field[len(prefix):])
+            return os.path.join(lib_dir, DATASHEETS, field[len(prefix):])
     return None
 
 
@@ -422,7 +464,7 @@ def fetch_missing_datasheets(lib_dir):
     it again from its "Datasheet URL"."""
     got, failed = [], []
     for lib in libraries(lib_dir):
-        text = read(os.path.join(lib_dir, lib + ".kicad_sym"))
+        text = read(sym_path(lib_dir, lib))
         for name, s, e in top_level_symbols(text):
             block = text[s:e]
             url = get_property(block, "Datasheet URL") or ""
@@ -446,11 +488,11 @@ def import_part(lib_dir, library=DEFAULT_LIBRARY, zip_path=None, want=PARTS, met
     distributor ("DigiKey"/"Mouser"), distributor_pn, description. Returns a report dict."""
     meta = dict(meta or {})
     want = set(want)
-    sym_path = os.path.join(lib_dir, library + ".kicad_sym")
-    if not os.path.exists(sym_path):
-        raise Failed("no library called %s (have: %s)" % (library, ", ".join(libraries(lib_dir))))
-    pretty = os.path.join(lib_dir, library + ".pretty")
-    models_dir = os.path.join(lib_dir, "3d")
+    lib_sym = sym_path(lib_dir, library)
+    if not os.path.exists(lib_sym):
+        raise Failed("no library called %s (have: %s)" % (library, ", ".join(libraries(lib_dir)) or "none yet"))
+    pretty = pretty_path(lib_dir, library)
+    models_dir = os.path.join(lib_dir, MODELS)
     rep = {"library": library, "symbols": [], "footprints": [], "models": [], "datasheet": None,
            "kept": [], "notes": []}
 
@@ -505,14 +547,14 @@ def import_part(lib_dir, library=DEFAULT_LIBRARY, zip_path=None, want=PARTS, met
                 write(dest, relink_models(text, models) if models else text)
                 rep["footprints"].append(name)
         elif "model" in want and models:
-            rep["notes"].append("models stored in 3d/ but not linked: no footprint was imported")
+            rep["notes"].append("models stored in 3D Models/ but not linked: no footprint was imported")
 
         # datasheet
         ds_field = None
         if "datasheet" in want and (datasheet_file or meta.get("datasheet_url")):
             stem = meta.get("mpn") or os.path.splitext(os.path.basename(datasheet_file or "datasheet"))[0]
             try:
-                ds_field = store_datasheet(stem, datasheet_file,
+                ds_field = store_datasheet(lib_dir, stem, datasheet_file,
                                            None if datasheet_file else meta.get("datasheet_url"))
                 rep["datasheet"] = os.path.basename(ds_field)
             except Exception as e:  # noqa: BLE001
@@ -520,13 +562,13 @@ def import_part(lib_dir, library=DEFAULT_LIBRARY, zip_path=None, want=PARTS, met
                 ds_field = None
 
         # symbol(s)
-        lib_text = read(sym_path)
+        lib_text = read(lib_sym)
         if "symbol" in want:
             incoming = incoming_symbols(found, work) if zip_path else None
             if incoming:
                 if file_version(incoming) > file_version(lib_text):
                     up = os.path.join(work, "library.kicad_sym")
-                    if cli_upgrade("sym", sym_path, up):
+                    if cli_upgrade("sym", lib_sym, up):
                         lib_text = read(up)
                 for name, s, e in top_level_symbols(incoming):
                     block = annotate(incoming[s:e], library, fp_names, meta, ds_field)
@@ -547,8 +589,8 @@ def import_part(lib_dir, library=DEFAULT_LIBRARY, zip_path=None, want=PARTS, met
                     lib_text = lib_text[:s] + block + lib_text[e:]
                     rep["notes"].append("datasheet linked to %s" % name)
                     break
-        if lib_text != read(sym_path):
-            write(sym_path, lib_text)
+        if lib_text != read(lib_sym):
+            write(lib_sym, lib_text)
     finally:
         shutil.rmtree(work, ignore_errors=True)
     return rep
@@ -580,21 +622,35 @@ def annotate(block, library, fp_names, meta, ds_field):
 
 # ---------------------------------------------------------------- git
 
+def _git(lib_dir, *args):
+    return subprocess.run(["git", "-C", lib_dir] + list(args), stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                          universal_newlines=True)
+
+
+def sync_status(lib_dir):
+    """"none" (not a git repo), "local" (git, no remote) or "remote"."""
+    if not os.path.isdir(os.path.join(lib_dir, ".git")):
+        return "none"
+    r = _git(lib_dir, "remote")
+    return "remote" if r.returncode == 0 and r.stdout.strip() else "local"
+
+
 def git(lib_dir, ids, push=False):
-    repo = os.path.dirname(os.path.abspath(lib_dir))
-    if not os.path.isdir(os.path.join(repo, ".git")):
-        return "not a git checkout; nothing committed"
-    subprocess.run(["git", "-C", repo, "add", "-A", os.path.relpath(lib_dir, repo)], check=True)
-    if subprocess.run(["git", "-C", repo, "diff", "--cached", "--quiet"]).returncode == 0:
+    """Commit the Stockroom (and push it, if asked and it has a sync repo)."""
+    status = sync_status(lib_dir)
+    if status == "none":
+        return "the Stockroom isn't a git repo, so nothing was committed (rerun the installer to set up syncing)"
+    _git(lib_dir, "add", "-A")
+    if _git(lib_dir, "diff", "--cached", "--quiet").returncode == 0:
         return "nothing to commit"
-    r = subprocess.run(["git", "-C", repo, "commit", "-q", "-m", "Add %s to the library" % ", ".join(ids)],
-                       stdout=subprocess.PIPE, stderr=subprocess.STDOUT, universal_newlines=True)
+    r = _git(lib_dir, "commit", "-q", "-m", "Add %s" % ", ".join(ids))
     if r.returncode:
         return "commit failed: " + r.stdout.strip()[-300:]
     if not push:
-        return "committed (push with: git -C %s push)" % repo
-    r = subprocess.run(["git", "-C", repo, "push", "-q"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                       universal_newlines=True)
+        return "committed" + (" (push to sync)" if status == "remote" else "")
+    if status != "remote":
+        return "committed; not pushed: the Stockroom has no sync repo (rerun the installer to add one)"
+    r = _git(lib_dir, "push", "-q")
     return "committed and pushed" if r.returncode == 0 else "committed; push failed: " + r.stdout.strip()[-300:]
 
 
@@ -633,13 +689,17 @@ def main(argv=None):
     p.add_argument("--list", action="store_true", help="list the libraries and their parts")
     p.add_argument("--new-library", metavar="NAME", help="create (and register in KiCad) a new library")
     p.add_argument("--datasheets", action="store_true", help="download datasheets missing on this computer")
-    p.add_argument("--datasheet-dir", help="datasheet folder (default: Documents/Add to KiCad/Datasheets)")
-    p.add_argument("--lib-dir", default=lib_dir_default(), help="library folder (default: this repo's library/)")
+    p.add_argument("--init", action="store_true", help="create the Stockroom's folders and an empty Personal library")
+    p.add_argument("--lib-dir", default=lib_dir_default(), help="the Stockroom folder (default: Documents/Stockroom)")
     a = p.parse_args(argv)
     lib_dir = os.path.abspath(a.lib_dir)
-    if a.datasheet_dir:
-        os.environ["KPART_DATASHEET_DIR"] = a.datasheet_dir
     try:
+        if a.init:
+            made = init_library(lib_dir)
+            print("kpart: %s %s" % (lib_dir, "(created " + ", ".join(made) + ")" if made else "(already set up)"))
+            return 0
+        if not libraries(lib_dir):
+            raise Failed("no Stockroom in %s yet: run the kicad-setup installer (or kpart --init)" % lib_dir)
         if a.new_library:
             print("kpart: " + create_library(lib_dir, a.new_library))
             return 0

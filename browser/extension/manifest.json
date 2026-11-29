@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
-  "name": "Add to KiCad",
-  "version": "1.0.0",
-  "description": "One click on a DigiKey or Mouser part: its symbol, footprint, 3D model and datasheet into your KiCad library (kicad-setup).",
+  "name": "Stockroom",
+  "version": "1.1.0",
+  "description": "Add to Stockroom: one click on a DigiKey or Mouser part puts its symbol, footprint, 3D model and datasheet into your KiCad parts library (kicad-setup).",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAmJpjk8nwa16I+RMFt5CIUfoOpeRhM8qeSx7/4yBUnC/Cjc5nNgayXUMZ1fn8qzl+OtimC2ZB48EWDPMAgOLsPW7RJw/EQAMTmYwlWzjygiKRLmg5FkGMyp8cckMxL+iOncrmhYF02BEn8GypPa8fwAh1TtRQxOIC5hW4DByY+k/5+DpZdjmy7ASdJPlE+BrBy5eBIyXW3CrQYq+d+DVaJqZ2GVjMQHhKpvkxwf93ll49xNH+lZ9VsTGiBr5JYMo3J78kFQmRoSo5j8mVI0nhvSFuU42Sg0LtDn6WItbChIAXcgaq8Ipzx/7nl6kePf9MSCv0G1ARy/KJTggzTmr+WQIDAQAB",
   "icons": {
     "16": "icons/icon16.png",
@@ -11,7 +11,7 @@
     "128": "icons/icon128.png"
   },
   "action": {
-    "default_title": "Add to KiCad",
+    "default_title": "Add to Stockroom",
     "default_popup": "popup.html",
     "default_icon": {
       "16": "icons/icon16.png",

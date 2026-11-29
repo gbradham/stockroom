@@ -123,17 +123,18 @@ def setup_home():
                         SETUP_NAME)
 
 
-DATASHEET_FOLDER = ("Add to KiCad", "Datasheets")
-DATASHEET_VAR = "KICAD_SETUP_DATASHEETS"
+LIBRARY_FOLDER = "Stockroom"          # in Documents
+SYMBOLS, FOOTPRINTS, MODELS, DATASHEETS = "Symbols", "Footprints", "3D Models", "Datasheets"
 
 
-def datasheet_dir():
-    """Where datasheet PDFs are kept: Documents/Add to KiCad/Datasheets, or $KPART_DATASHEET_DIR. KiCad finds
-    them through the ${KICAD_SETUP_DATASHEETS} path variable the installer sets."""
-    env = os.environ.get("KPART_DATASHEET_DIR")
+def library_dir():
+    """Your parts library, the Stockroom: Documents/Stockroom, or $KPART_LIB_DIR. KiCad finds it through the
+    ${KICAD_SETUP_LIB} path variable the installer sets. Inside it:
+        Symbols/<Library>.kicad_sym    Footprints/<Library>.pretty/    3D Models/    Datasheets/"""
+    env = os.environ.get("KPART_LIB_DIR")
     if env:
         return os.path.abspath(os.path.expanduser(env))
-    return os.path.join(_documents(), *DATASHEET_FOLDER)
+    return os.path.join(_documents(), LIBRARY_FOLDER)
 
 
 def deps_dir(kicad):

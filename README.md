@@ -1,7 +1,8 @@
 # kicad-setup
 
-My KiCad setup, in one repo: run one line on a new computer and get KiCad, the plugins, a PCBWay-ready
-project template, my personal library and a few command-line tools, all set up the same way every time.
+A KiCad setup anyone can install with one line: KiCad itself, the plugins worth having, a PCBWay-ready project
+template, a few command-line tools, and **Stockroom**, your own parts library with a Chrome button that adds a
+part's symbol, footprint, 3D model and datasheet from a DigiKey or Mouser page in a couple of clicks.
 
 [![test](https://github.com/gbradham/kicad-setup/actions/workflows/test.yml/badge.svg)](https://github.com/gbradham/kicad-setup/actions/workflows/test.yml)
 
@@ -21,8 +22,10 @@ curl -fsSL https://raw.githubusercontent.com/gbradham/kicad-setup/main/bootstrap
 
 These clone this repo into `~/kicad-setup` (`%USERPROFILE%\kicad-setup` on Windows) and run the installer.
 If KiCad is missing, the installer offers to install it first (winget on Windows, Homebrew on macOS, the
-official KiCad 10 PPA on Ubuntu, the distro's package elsewhere). Run the same line again to update.
-Then [set up the Add to KiCad button](#add-to-kicad-a-toolbar-button-for-digikey-and-mouser) (three clicks, once).
+official KiCad 10 PPA on Ubuntu, the distro's package elsewhere). It also asks once whether to sync your
+Stockroom with a private repo of your own ([below](#syncing-your-stockroom-between-computers); press Enter to
+skip). Run the same line again to update. Then
+[load the Stockroom button](#setting-up-the-button) in Chrome (three clicks, once).
 
 **Before you run it:** open KiCad once and accept the default libraries, then close it. The library step
 needs KiCad's library tables to exist, and KiCad must be closed while they are edited. If you skip this, the
@@ -39,11 +42,11 @@ Already cloned? Run `install.ps1` (Windows: `powershell -ExecutionPolicy Bypass 
 | **Interactive HTML BOM** | toolbar button in the PCB editor, and the `ibom` command | PyPI, pinned in `requirements-nodeps.txt` |
 | **KiKit** | panelization and "show/hide references" buttons, and the `kikit` command | PyPI, pinned in `requirements.txt` |
 | **`kfab`** | ERC + DRC + every fab file in one command (below) | `tools/kfab.py` |
-| **Add to KiCad** button | Chrome toolbar button: a DigiKey or Mouser part's symbol, footprint, 3D model and datasheet into your library (below) | `browser/extension/` + `tools/kpart_host.py` |
+| **Stockroom** | your parts library in `Documents/Stockroom`, registered in KiCad, optionally synced through your own private repo | `setup/stockroom.py` |
+| **Add to Stockroom** button | Chrome toolbar button: a DigiKey or Mouser part's symbol, footprint, 3D model and datasheet into your Stockroom (below) | `browser/extension/` + `tools/kpart_host.py` |
 | **`kpart`** | the same from a terminal: imports an Ultra Librarian / SnapMagic / SamacSys zip | `tools/kpart.py` |
 | **`trace-calc`** | trace width / current / voltage drop / via count calculator (below) | `tools/trace_calc.py` |
 | **PCBWay template** | File > New Project > New Project from Template > *PCBWay 2-layer* | `templates/pcbway-2layer/` |
-| **Personal library** | a *Personal* symbol and footprint library, plus 3D models, kept in git | `library/` |
 
 Nothing is installed into KiCad's program folder and no admin rights are needed. The Python packages go
 into a private folder (`%LOCALAPPDATA%\kicad-setup` or `~/.local/share/kicad-setup`). Inside KiCad they load
@@ -76,50 +79,75 @@ It runs ERC, then DRC with schematic parity, prints a summary, and writes to `fa
 It exits with 1 if ERC or DRC has errors (the files are still made, so you can look), which is what makes
 the CI check below fail. Needs KiCad 8 or newer.
 
-Parts added with the Add to KiCad button already have `MPN`, `Manufacturer` and a `DigiKey` or `Mouser` field, so
+Parts added with the Stockroom button already have `MPN`, `Manufacturer` and a `DigiKey` or `Mouser` field, so
 they flow straight into the BOM. (With `--fab jlcpcb` the BOM has an `LCSC` column instead, which JLCPCB needs.)
 
-## Add to KiCad: a toolbar button for DigiKey and Mouser
+## Stockroom: your parts library
 
-On a DigiKey or Mouser product page, click the **Add to KiCad** button in Chrome's toolbar:
+The installer makes your Stockroom in **Documents/Stockroom** and registers it in KiCad, through the
+`${KICAD_SETUP_LIB}` path variable:
+
+| Folder | What | In KiCad |
+|---|---|---|
+| `Symbols/<Library>.kicad_sym` | symbols, with `MPN`, `Manufacturer`, `DigiKey`/`Mouser`, `Datasheet` and `Datasheet URL` fields | the symbol library called *<Library>* (*Personal* to start with) |
+| `Footprints/<Library>.pretty/` | footprints, each with its 3D model linked as `${KICAD_SETUP_LIB}/3D Models/<model>` | the footprint library called *<Library>* |
+| `3D Models/` | STEP (preferred) and WRL models: the 3D viewer and `kfab`'s STEP export use them | |
+| `Datasheets/` | PDFs: press **D** on a part in the schematic to open its datasheet, offline | |
+
+Add more libraries (*Power*, *Connectors*, …) with *New library…* in the button or `kpart --new-library`. You can
+also save your own hand-drawn symbols and footprints into these libraries from KiCad's editors; link 3D models
+as `${KICAD_SETUP_LIB}/3D Models/<file>` so they work on every computer.
+
+Your Stockroom never goes into this public repo. Parts from Ultra Librarian, SnapMagic and SamacSys are licensed
+for your own use, and datasheets are the manufacturers' copyrighted files.
+
+### Syncing your Stockroom between computers
+
+Create an **empty private** repo of your own (github.com/new; name it e.g. `stockroom`, tick *Private*, add no
+README), then give its URL to the installer, either when it asks or with:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/gbradham/kicad-setup/main/bootstrap.sh | sh -s -- --library-repo https://github.com/YOU/stockroom.git
+```
+
+On Windows: `install.ps1 --library-repo https://github.com/YOU/stockroom.git`.
+
+The first computer pushes its Stockroom there; the others clone it (anything they already had is added in, and
+their old folder is kept as a backup). After that, tick *Commit* and *Push* in the button (or
+`kpart … --push`) to send new parts, and rerun the installer, or `git -C ~/Documents/Stockroom pull`, to get
+them on another computer. Git on each computer must be able to sign in to the repo: GitHub Desktop,
+`gh auth login`, or an SSH key all work.
+
+Without a sync repo the Stockroom is still a local git repo, so *Commit* keeps a history; *Push* is greyed out.
+
+## Add to Stockroom: a toolbar button for DigiKey and Mouser
+
+On a DigiKey or Mouser product page, click the **Stockroom** button in Chrome's toolbar:
 
 1. The popup reads the part off the page (MPN, manufacturer, DigiKey/Mouser part number, datasheet link).
    Check it; everything is editable, and it works on any page if you type the part in.
-2. Pick the **library** (Personal, any other library in `library/`, or *New library…*, which creates one
-   and registers it in KiCad) and what to **store**: symbol, footprint, 3D model, datasheet.
+2. Pick the **library** (*Personal*, any other, or *New library…*, which creates one and registers it in
+   KiCad) and what to **store**: symbol, footprint, 3D model, datasheet.
 3. Pick where the models come from: **Ultra Librarian**, **SnapMagic** or **SamacSys**. If the page links to
    one, it's marked *on this page* and preselected.
 4. Click **Get models**. That site opens on the part, where you're already logged in (log in to each site once,
    normally; the extension never sees your password). Click its download button and choose the KiCad
-   format. When the download finishes, the part is filed into your library, committed if you ticked
+   format. When the download finishes, the part is filed into your Stockroom, committed if you ticked
    *Commit* (and pushed if you ticked *Push*), and the toolbar icon shows ✓ with a notification.
 
 Already downloaded the zip? Open *Already downloaded the zip?* in the popup and pick it. Tick only
 *Datasheet* to just save the datasheet for a part you already have.
 
-What lands where (`library/` is `${KICAD_SETUP_LIB}` in KiCad):
-
-| | |
-|---|---|
-| `<Library>.kicad_sym` | the symbol, its Footprint field pointing at `<Library>:<footprint>`, with `MPN`, `Manufacturer`, `DigiKey`/`Mouser`, `Datasheet` and `Datasheet URL` fields |
-| `<Library>.pretty/` | the footprint, its 3D model linked as `${KICAD_SETUP_LIB}/3d/<model>` (STEP preferred), so it shows in the 3D viewer and in `kfab`'s STEP export on every computer |
-| `3d/` | the STEP / WRL models |
-
-
-**Datasheets** go to **Documents/Add to KiCad/Datasheets**, outside the repo: the repo is public, datasheets are
-the manufacturers' copyrighted files, and they add up. Symbols point at them through the
-`${KICAD_SETUP_DATASHEETS}` path variable, so press **D** on a part in the schematic to open its datasheet,
-offline. Each symbol also keeps the web link in `Datasheet URL`; on another computer run `kpart --datasheets`
-to download any it's missing. (Set `KPART_DATASHEET_DIR` and rerun the installer to use another folder.)
-
 A part already in the library is kept unless you tick *Replace existing*, so your own fixes survive. Check
 pin 1, the pads and the pinout of a new part against its datasheet before ordering a board.
 
-**Setting it up** (once per computer, after the installer has run):
+### Setting up the button
+
+Once per computer, after the installer has run:
 
 1. Open `chrome://extensions` and turn on **Developer mode** (top right).
-2. Click **Load unpacked** and choose the `browser/extension` folder in this repo (`~/kicad-setup/browser/extension`).
-3. Pin it: the puzzle-piece icon in the toolbar, then the pin next to *Add to KiCad*.
+2. Click **Load unpacked** and choose `browser/extension` in this repo (`~/kicad-setup/browser/extension`).
+3. Pin it: the puzzle-piece icon in the toolbar, then the pin next to *Stockroom*.
 
 It updates with `git pull` (then click the reload arrow on its card in `chrome://extensions`). Edge, Brave,
 Arc and Chromium work the same way. If the popup says the helper isn't installed, rerun the installer and
@@ -129,13 +157,14 @@ restart the browser. The helper logs to `~/.local/share/kicad-setup/host.log`
 ## kpart: the same from a terminal
 
 ```bash
-kpart ~/Downloads/ul_RP2040.zip                      # into Personal
-kpart part.zip --library Power --commit              # another library; commit (--push to push too)
+kpart ~/Downloads/ul_RP2040.zip                      # into your Stockroom's Personal library
+kpart part.zip --library Power --commit              # another library; commit (--push to sync it)
 kpart part.zip --mpn RP2040 --manufacturer "Raspberry Pi" --datasheet https://example.com/rp2040.pdf
 kpart part.zip --no-model --overwrite                # leave something out; replace what's there
 kpart --list                                         # libraries and their parts
 kpart --new-library Power                            # a new library, registered in KiCad
 kpart --datasheets                                   # download datasheets missing on this computer
+kpart --init                                         # create the Stockroom (the installer does this)
 ```
 
 It reads the KiCad files in a zip from Ultra Librarian, SnapMagic or SamacSys, whatever folder layout they
@@ -173,12 +202,6 @@ New Project from Template > *PCBWay 2-layer* gives you:
 
 For 2 oz copper, set it in Board Setup > Physical Stackup (and pick 2 oz in PCBWay's order form).
 
-## Personal library
-
-See [`library/README.md`](library/README.md). Short version: save your own symbols to *Personal*, footprints
-to *Personal.pretty*, models to `library/3d/` referenced as `${KICAD_SETUP_LIB}/3d/...`, and commit. Every
-computer that runs the installer gets them.
-
 ## Plugins to add by hand (optional)
 
 These aren't automated because they're GUI-only or need extra system tools. All are in KiCad's
@@ -200,14 +223,17 @@ git -C ~/kicad-setup pull && ~/kicad-setup/install.sh   # or just rerun the boot
 ./install.sh --only templates,libraries               # some steps
 ./install.sh --skip packages                           # all but some
 ./install.sh --dry-run                                 # show what would change
-./install.sh --uninstall                               # undo everything (KiCad itself stays)
+./install.sh --library-repo URL                        # link the Stockroom to your private repo
+./install.sh --uninstall                               # undo everything (KiCad and your Stockroom stay)
 ```
 
 On Windows use `install.ps1` with the same arguments; `-SkipKiCad` never offers to install KiCad and `-Yes`
 installs it without asking. Steps: `packages`, `plugins`, `templates`, `libraries`, `commands`, `browser`.
 
 The library step keeps a backup of each table it edits (`sym-lib-table.kicad-setup.bak`). It only ever adds,
-replaces or removes its own *Personal* rows; a library of yours with the same name is left alone.
+replaces or removes the rows it made for your Stockroom's libraries; a library of yours with the same name is
+left alone. Upgrading from a version that kept parts in this repo's `library/` folder or in
+`Documents/Add to KiCad` moves them into the Stockroom (the originals are left in place).
 
 Installing a new KiCad version (say 10 to 11) starts with fresh settings folders: open it once, close it and
 rerun the installer.
@@ -228,15 +254,15 @@ rerun the installer.
 bootstrap.ps1 / bootstrap.sh    one-line setup: clone or update, then install
 install.ps1 / install.sh        find (or install) KiCad, then run setup/install.py
 setup/install.py                the installer steps
+setup/stockroom.py              creates, migrates and syncs the Stockroom
 tools/kfab.py                   ERC + DRC + fab outputs
 tools/trace_calc.py             trace / via calculator
 tools/kpart.py                  vendor zips and datasheets into a library
 tools/kpart_host.py             the local helper the Chrome extension talks to
-browser/extension/              the Add to KiCad Chrome extension
+browser/extension/              the Add to Stockroom Chrome extension
 tools/kicadenv.py               finds KiCad and its folders on each OS
 tools/launch.py                 runs KiKit / iBOM with the private package folder
 templates/pcbway-2layer/        the project template
-library/                        Personal symbols, footprints, 3D models
 requirements*.txt               pinned KiKit / iBOM versions
-tests/                          unit tests
+tests/                          unit tests, vendor-zip fixtures, the extension's end-to-end test
 ```

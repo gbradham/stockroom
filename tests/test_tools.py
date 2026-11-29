@@ -176,7 +176,7 @@ class Installer(unittest.TestCase):
             f.write("(fp_lib_table\n  (version 7)\n)\n")
         res = libtables.register(self.k.config_dir, "Power")
         self.assertEqual(res, {"sym-lib-table": "added", "fp-lib-table": "added"})
-        self.assertIn('${KICAD_SETUP_LIB}/Power.pretty', self.read(fp))
+        self.assertIn('${KICAD_SETUP_LIB}/Footprints/Power.pretty', self.read(fp))
         libtables.unregister(self.k.config_dir, "Power")
         self.assertNotIn("Power", self.read(fp))
 

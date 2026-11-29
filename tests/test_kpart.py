@@ -21,22 +21,16 @@ class KPart(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.mkdtemp()
         self.lib = os.path.join(self.tmp, "library")
-        shutil.copytree(os.path.join(ROOT, "library"), self.lib)
+        kpart.init_library(self.lib)
         self.zips = vendor_zips.make(os.path.join(self.tmp, "zips"))
         self.pdf = os.path.join(self.tmp, "ds.pdf")
         with open(self.pdf, "wb") as f:
             f.write(b"%PDF-1.4 test\n")
         kpart._kicad[:] = [None]   # don't depend on an installed kicad-cli here
-        self.ds_dir = os.path.join(self.tmp, "Documents", "Add to KiCad", "Datasheets")
-        self._old_ds = os.environ.get("KPART_DATASHEET_DIR")
-        os.environ["KPART_DATASHEET_DIR"] = self.ds_dir
+        self.ds_dir = os.path.join(self.lib, "Datasheets")
 
     def tearDown(self):
         kpart._kicad[:] = []
-        if self._old_ds is None:
-            os.environ.pop("KPART_DATASHEET_DIR", None)
-        else:
-            os.environ["KPART_DATASHEET_DIR"] = self._old_ds
         shutil.rmtree(self.tmp)
 
     def read(self, *p):
@@ -50,7 +44,7 @@ class KPart(unittest.TestCase):
                                  **{k: v for k, v in args.items() if k != "library"})
 
     def check_imported(self, model):
-        sym = self.read("Personal.kicad_sym")
+        sym = self.read("Symbols", "Personal.kicad_sym")
         syms = kpart.top_level_symbols(sym)
         self.assertEqual([n for n, _, _ in syms], ["RP2040"])
         block = sym[syms[0][1]:syms[0][2]]
@@ -58,15 +52,14 @@ class KPart(unittest.TestCase):
         self.assertEqual(kpart.get_property(block, "MPN"), "RP2040")
         self.assertEqual(kpart.get_property(block, "Manufacturer"), "Raspberry Pi")
         self.assertEqual(kpart.get_property(block, "DigiKey"), "2648-RP2040TR13CT-ND")
-        self.assertEqual(kpart.get_property(block, "Datasheet"), "${KICAD_SETUP_DATASHEETS}/RP2040.pdf")
+        self.assertEqual(kpart.get_property(block, "Datasheet"), "${KICAD_SETUP_LIB}/Datasheets/RP2040.pdf")
         self.assertEqual(kpart.get_property(block, "Datasheet URL"), "https://example.com/rp2040.pdf")
         self.assertTrue(sym.startswith("(kicad_symbol_lib") and sym.rstrip().endswith(")"))
-        fp = self.read("Personal.pretty", "QFN50P700X700X90-57N.kicad_mod")
-        self.assertIn('(model "${KICAD_SETUP_LIB}/3d/%s"' % model, fp)
+        fp = self.read("Footprints", "Personal.pretty", "QFN50P700X700X90-57N.kicad_mod")
+        self.assertIn('(model "${KICAD_SETUP_LIB}/3D Models/%s"' % model, fp)
         self.assertEqual(fp.count("(model"), 1)
-        self.assertTrue(os.path.exists(os.path.join(self.lib, "3d", model)))
+        self.assertTrue(os.path.exists(os.path.join(self.lib, "3D Models", model)))
         self.assertTrue(os.path.exists(os.path.join(self.ds_dir, "RP2040.pdf")))
-        self.assertFalse(os.path.exists(os.path.join(self.lib, "datasheets")), "nothing in the repo")
 
     def test_snapmagic(self):
         rep = self.imp("snapmagic")
@@ -76,7 +69,7 @@ class KPart(unittest.TestCase):
     def test_ultralibrarian_prefers_kicad6_footprint_and_adds_model(self):
         self.imp("ultralibrarian")
         self.check_imported("RP2040.step")
-        self.assertIn("(footprint", self.read("Personal.pretty", "QFN50P700X700X90-57N.kicad_mod"))
+        self.assertIn("(footprint", self.read("Footprints", "Personal.pretty", "QFN50P700X700X90-57N.kicad_mod"))
 
     def test_samacsys(self):
         self.imp("samacsys")
@@ -84,7 +77,7 @@ class KPart(unittest.TestCase):
 
     def test_new_fields_are_hidden_and_in_the_file_format(self):
         self.imp("snapmagic")
-        block = self.read("Personal.kicad_sym")
+        block = self.read("Symbols", "Personal.kicad_sym")
         for name, s, e in kpart.properties(block[block.index('(symbol "RP2040"'):]):
             if name in ("MPN", "DigiKey", "Datasheet URL"):
                 prop = block[block.index('(symbol "RP2040"'):][s:e]
@@ -95,21 +88,21 @@ class KPart(unittest.TestCase):
         rep = self.imp("snapmagic", want=("symbol", "datasheet"))
         self.assertEqual(rep["footprints"], [])
         self.assertEqual(rep["models"], [])
-        self.assertFalse(os.listdir(os.path.join(self.lib, "Personal.pretty")) != [".gitkeep"])
-        self.assertIn('"RP2040"', self.read("Personal.kicad_sym"))
+        self.assertFalse(os.listdir(os.path.join(self.lib, "Footprints", "Personal.pretty")) != [".gitkeep"])
+        self.assertIn('"RP2040"', self.read("Symbols", "Personal.kicad_sym"))
 
     def test_existing_part_kept_unless_overwrite(self):
         self.imp("snapmagic")
-        path = os.path.join(self.lib, "Personal.kicad_sym")
-        text = self.read("Personal.kicad_sym").replace('"Raspberry Pi"', '"EDITED"')
+        path = os.path.join(self.lib, "Symbols", "Personal.kicad_sym")
+        text = self.read("Symbols", "Personal.kicad_sym").replace('"Raspberry Pi"', '"EDITED"')
         with io.open(path, "w", encoding="utf-8") as f:
             f.write(text)
         rep = self.imp("samacsys")
         self.assertIn("symbol RP2040", rep["kept"])
-        self.assertIn('"EDITED"', self.read("Personal.kicad_sym"))
+        self.assertIn('"EDITED"', self.read("Symbols", "Personal.kicad_sym"))
         self.imp("samacsys", overwrite=True)
-        self.assertNotIn('"EDITED"', self.read("Personal.kicad_sym"))
-        self.assertEqual(len(kpart.top_level_symbols(self.read("Personal.kicad_sym"))), 1)
+        self.assertNotIn('"EDITED"', self.read("Symbols", "Personal.kicad_sym"))
+        self.assertEqual(len(kpart.top_level_symbols(self.read("Symbols", "Personal.kicad_sym"))), 1)
 
     def test_model_name_clash_keeps_both(self):
         self.imp("snapmagic")
@@ -127,7 +120,8 @@ class KPart(unittest.TestCase):
         kpart.create_library(self.lib, "Power", register=False)
         self.assertIn("Power", kpart.libraries(self.lib))
         self.imp("samacsys", library="Power")
-        self.assertIn('"Power:QFN50P700X700X90-57N"', self.read("Power.kicad_sym"))
+        self.assertIn('"Power:QFN50P700X700X90-57N"', self.read("Symbols", "Power.kicad_sym"))
+        self.assertTrue(os.path.isdir(os.path.join(self.lib, "Footprints", "Power.pretty")))
         with self.assertRaises(kpart.Failed):
             kpart.create_library(self.lib, "Power", register=False)
         with self.assertRaises(kpart.Failed):
@@ -140,21 +134,34 @@ class KPart(unittest.TestCase):
             f.write(b"%PDF-1.7 new\n")
         rep = kpart.import_part(self.lib, "Personal", None, want=("datasheet",), meta=META, datasheet_file=other)
         self.assertEqual(rep["datasheet"], "RP2040.pdf")
-        self.assertIn("${KICAD_SETUP_DATASHEETS}/RP2040.pdf", self.read("Personal.kicad_sym"))
+        self.assertIn("${KICAD_SETUP_LIB}/Datasheets/RP2040.pdf", self.read("Symbols", "Personal.kicad_sym"))
 
     def test_local_datasheet_paths(self):
-        self.assertEqual(kpart.local_datasheet("${KICAD_SETUP_DATASHEETS}/X.pdf", self.lib),
-                         os.path.join(self.ds_dir, "X.pdf"))
-        self.assertEqual(kpart.local_datasheet("${KICAD_SETUP_LIB}/datasheets/Y.pdf", self.lib),
-                         os.path.join(self.lib, "datasheets", "Y.pdf"))
+        ds = os.path.join(self.lib, "Datasheets")
+        self.assertEqual(kpart.local_datasheet("${KICAD_SETUP_LIB}/Datasheets/X.pdf", self.lib), os.path.join(ds, "X.pdf"))
+        self.assertEqual(kpart.local_datasheet("${KICAD_SETUP_DATASHEETS}/Y.pdf", self.lib), os.path.join(ds, "Y.pdf"))
+        self.assertEqual(kpart.local_datasheet("${KICAD_SETUP_LIB}/datasheets/Z.pdf", self.lib), os.path.join(ds, "Z.pdf"))
         self.assertIsNone(kpart.local_datasheet("https://example.com/x.pdf", self.lib))
 
-    def test_default_datasheet_folder(self):
+    def test_default_stockroom_folder(self):
         import kicadenv
-        os.environ.pop("KPART_DATASHEET_DIR")
-        self.assertTrue(kicadenv.datasheet_dir().endswith(os.path.join("Add to KiCad", "Datasheets")))
-        self.assertIn("Documents", kicadenv.datasheet_dir())
-        os.environ["KPART_DATASHEET_DIR"] = self.ds_dir
+        old = os.environ.pop("KPART_LIB_DIR", None)
+        try:
+            self.assertTrue(kicadenv.library_dir().endswith(os.path.join("Documents", "Stockroom")))
+        finally:
+            if old is not None:
+                os.environ["KPART_LIB_DIR"] = old
+
+    def test_init_is_idempotent(self):
+        self.assertEqual(kpart.init_library(self.lib), [])
+        for d in ("Symbols", "Footprints", "3D Models", "Datasheets"):
+            self.assertTrue(os.path.isdir(os.path.join(self.lib, d)))
+        self.assertIn("Stockroom", self.read("README.md"))
+
+    def test_git_without_repo(self):
+        self.imp("snapmagic")
+        self.assertIn("isn't a git repo", kpart.git(self.lib, ["RP2040"]))
+        self.assertEqual(kpart.sync_status(self.lib), "none")
 
     def test_not_a_pdf(self):
         bad = os.path.join(self.tmp, "x.pdf")
@@ -162,7 +169,7 @@ class KPart(unittest.TestCase):
             f.write(b"<html>login</html>")
         rep = self.imp("snapmagic", datasheet_file=bad)
         self.assertTrue(any("isn't a PDF" in n for n in rep["notes"]))
-        self.assertIn("https://example.com/rp2040.pdf", self.read("Personal.kicad_sym"))
+        self.assertIn("https://example.com/rp2040.pdf", self.read("Symbols", "Personal.kicad_sym"))
 
     def test_zip_with_no_kicad_files(self):
         z = os.path.join(self.tmp, "altium.zip")
@@ -208,8 +215,7 @@ class Browser(unittest.TestCase):
         import subprocess
         tmp = tempfile.mkdtemp()
         try:
-            lib = os.path.join(tmp, "library")
-            shutil.copytree(os.path.join(ROOT, "library"), lib)
+            lib = os.path.join(tmp, "Stockroom")
             zips = vendor_zips.make(os.path.join(tmp, "zips"))
             msgs = [{"cmd": "hello"},
                     {"cmd": "import", "zip": zips["snapmagic"], "library": "Personal",
@@ -226,11 +232,13 @@ class Browser(unittest.TestCase):
                 replies.append(json.loads(out[4:4 + n]))
                 out = out[4 + n:]
             self.assertEqual(len(replies), 4, r.stderr.decode())
-            self.assertTrue(replies[0]["ok"])
+            self.assertTrue(replies[0]["ok"], replies[0])
             self.assertEqual([lib_["name"] for lib_ in replies[0]["libraries"]], ["Personal"])
             self.assertTrue(replies[1]["ok"], replies[1])
             self.assertEqual(replies[1]["symbols"], ["RP2040"])
-            self.assertNotIn('"Evil"', io.open(os.path.join(lib, "Personal.kicad_sym"), encoding="utf-8").read())
+            with io.open(os.path.join(lib, "Symbols", "Personal.kicad_sym"), encoding="utf-8") as f:
+                self.assertNotIn('"Evil"', f.read())
+            self.assertEqual(replies[0]["sync"], "none")
             self.assertFalse(replies[2]["ok"])
             self.assertIn("not found", replies[2]["error"])
             self.assertFalse(replies[3]["ok"])

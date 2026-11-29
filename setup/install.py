@@ -9,11 +9,12 @@ Steps (all by default):
     plugins    puts the kicad_setup_plugins action-plugin loader in KiCad's scripting/plugins folder, so the
                iBOM and KiKit buttons appear in the PCB editor's toolbar.
     templates  copies templates/* into KiCad's user template folder (File > New Project from Template).
-    libraries  registers library/ (Personal symbols, footprints, 3D models) in KiCad's global library
-               tables, through a ${KICAD_SETUP_LIB} path variable. KiCad must be closed for this step,
-               and must have been opened once so its tables exist.
+    libraries  sets up your Stockroom (parts library) in Documents/Stockroom, offers once to sync it with your
+               own private git repo (--library-repo URL), and registers its libraries in KiCad through the
+               ${KICAD_SETUP_LIB} path variable. KiCad must be closed for this step, and must have been
+               opened once so its tables exist.
     commands   writes kfab, trace-calc, kpart, kikit and ibom launchers into a bin folder (see the end of the run).
-    browser    registers the helper the "Add to KiCad" Chrome extension talks to (Chrome, Edge, Brave, Arc,
+    browser    registers the helper the Stockroom Chrome extension talks to (Chrome, Edge, Brave, Arc,
                Chromium). Load the extension itself once: chrome://extensions > Developer mode >
                Load unpacked > browser/extension in this repo.
 
@@ -33,6 +34,7 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, "tools"))
 import kicadenv  # noqa: E402
 import libtables  # noqa: E402
+import stockroom  # noqa: E402
 
 STEPS = ("packages", "plugins", "templates", "libraries", "commands", "browser")
 PLUGIN_PKG = "kicad_setup_plugins"
@@ -47,8 +49,10 @@ COMMANDS = {                 # name -> (python file in tools/, or "module:functi
 
 
 class Ctx(object):
-    def __init__(self, kicad, dry):
+    def __init__(self, kicad, dry, library_repo=None, interactive=True):
         self.k = kicad
+        self.library_repo = library_repo
+        self.interactive = interactive
         self.dry = dry
         self.deps = kicadenv.deps_dir(kicad)
         self.bin = (os.path.join(kicadenv.setup_home(), "bin") if kicadenv.WIN
@@ -196,41 +200,38 @@ def kicad_running():
         return False
 
 
-LIB_DIR = os.path.join(REPO, "library")
-
-
-def repo_libraries():
-    """Every <name>.kicad_sym in library/ (Personal, plus any made with kpart --new-library or the extension)."""
-    return sorted(f[:-len(".kicad_sym")] for f in os.listdir(LIB_DIR) if f.endswith(".kicad_sym"))
-
-
 def step_libraries(ctx):
+    lib = kicadenv.library_dir()
+    if not ctx.dry:
+        try:
+            stockroom.setup(lib, ctx.library_repo, ctx.say, ctx.notes, interactive=ctx.interactive)
+        except stockroom.SyncError as e:
+            ctx.notes.append("Stockroom sync: %s" % e)
+            stockroom.kpart.init_library(lib)
     cfg = ctx.k.config_dir
     if not libtables.tables_exist(cfg):
-        ctx.notes.append("Skipped libraries: KiCad's library tables don't exist yet in %s. Open KiCad once "
-                         "(accept the default libraries when it asks), close it, and run the installer again." % cfg)
+        ctx.notes.append("Your Stockroom is in %s, but KiCad's library tables don't exist yet in %s. Open KiCad "
+                         "once (accept the default libraries when it asks), close it, and run the installer again "
+                         "so KiCad can see it." % (lib, cfg))
         return
     if kicad_running():
         raise RuntimeError("close KiCad first: it rewrites its library tables on exit (or --skip libraries)")
-    lib = LIB_DIR.replace("\\", "/")
-    changed = libtables.set_path_var(cfg, lib, dry=ctx.dry)
-    ctx.say("%s ${%s} = %s" % ("set" if changed else "unchanged", libtables.LIB_VAR, lib))
-    ds = kicadenv.datasheet_dir().replace("\\", "/")
-    if not ctx.dry:
-        os.makedirs(ds, exist_ok=True)
-    changed = libtables.set_path_var(cfg, ds, name=kicadenv.DATASHEET_VAR, dry=ctx.dry)
-    ctx.say("%s ${%s} = %s" % ("set" if changed else "unchanged", kicadenv.DATASHEET_VAR, ds))
-    wanted = repo_libraries()
+    lib_var = lib.replace("\\", "/")
+    changed = libtables.set_path_var(cfg, lib_var, dry=ctx.dry)
+    ctx.say("%s ${%s} = %s" % ("set" if changed else "unchanged", libtables.LIB_VAR, lib_var))
+    if libtables.set_path_var(cfg, None, name="KICAD_SETUP_DATASHEETS", dry=ctx.dry):   # from an earlier version
+        ctx.say("removed ${KICAD_SETUP_DATASHEETS} (datasheets are in the Stockroom now)")
+    wanted = stockroom.kpart.libraries(lib)
     for name in wanted:
         res = libtables.register(cfg, name, dry=ctx.dry)
         if "foreign" in res.values():
             ctx.notes.append("KiCad already has a library called %s that kicad-setup didn't add; left it alone."
                              % name)
         ctx.say("library %s: %s" % (name, ", ".join(sorted(set(res.values())))))
-    # libraries we registered earlier whose files are gone (deleted or renamed in the repo)
+    # libraries we registered earlier whose files are gone (deleted or renamed)
     for name in sorted(set(libtables.our_rows(os.path.join(cfg, "sym-lib-table"))) - set(wanted)):
         libtables.unregister(cfg, name, dry=ctx.dry)
-        ctx.say("library %s: removed (no longer in library/)" % name)
+        ctx.say("library %s: removed (no longer in the Stockroom)" % name)
 
 
 def unstep_libraries(ctx):
@@ -244,7 +245,9 @@ def unstep_libraries(ctx):
             libtables.set_row(os.path.join(cfg, table), name, None, dry=ctx.dry)
             ctx.say("remove %s from %s" % (name, table))
     libtables.set_path_var(cfg, None, dry=ctx.dry)
-    libtables.set_path_var(cfg, None, name=kicadenv.DATASHEET_VAR, dry=ctx.dry)   # the PDFs themselves stay
+    libtables.set_path_var(cfg, None, name="KICAD_SETUP_DATASHEETS", dry=ctx.dry)
+    ctx.notes.append("Your Stockroom (%s) was left as it is; delete it yourself if you want it gone."
+                     % kicadenv.library_dir())
 
 
 # ---------------------------------------------------------------- commands
@@ -331,10 +334,10 @@ def step_browser(ctx):
     if kicadenv.WIN:
         write(ctx, launcher, '@echo off\n"%s" -u "%s" %%*\n' % (py, host))   # write() makes the line ends CRLF
     else:
-        write(ctx, launcher, "#!/bin/sh\n# written by kicad-setup: Chrome's helper for the Add to KiCad button\n"
+        write(ctx, launcher, "#!/bin/sh\n# written by kicad-setup: Chrome's helper for the Add to Stockroom button\n"
                              "exec '%s' -u '%s' \"$@\"\n" % (py.replace("'", "'\\''"), host.replace("'", "'\\''")),
               executable=True)
-    text = json.dumps({"name": HOST_NAME, "description": "kicad-setup: Add to KiCad",
+    text = json.dumps({"name": HOST_NAME, "description": "kicad-setup: Add to Stockroom",
                        "path": launcher, "type": "stdio",
                        "allowed_origins": ["chrome-extension://%s/" % EXTENSION_ID]}, indent=2) + "\n"
     write(ctx, manifest, text)
@@ -381,6 +384,9 @@ def main(argv=None):
     p.add_argument("--skip", type=split, default=[], help="comma-separated steps to leave out")
     p.add_argument("--uninstall", action="store_true", help="undo the steps instead")
     p.add_argument("--dry-run", action="store_true", help="show what would change, change nothing")
+    p.add_argument("--library-repo", default=os.environ.get("KICAD_SETUP_LIBRARY_REPO"), metavar="URL",
+                   help="your own PRIVATE git repo to sync the Stockroom with ('none' to never ask)")
+    p.add_argument("--no-input", action="store_true", help="don't ask anything (for scripts)")
     a = p.parse_args(argv)
     bad = set(a.only + a.skip) - set(STEPS)
     if bad:
@@ -392,7 +398,7 @@ def main(argv=None):
     except RuntimeError as e:
         print("kicad-setup: %s" % e, file=sys.stderr)
         return 2
-    ctx = Ctx(kicad, a.dry_run)
+    ctx = Ctx(kicad, a.dry_run, a.library_repo, interactive=not a.no_input)
     print("kicad-setup: %r, Python %s" % (kicad, kicad.python or "(none with pcbnew)"))
     if kicad.major < 8:
         ctx.notes.append("KiCad %d is old: kfab needs 8+, and the template is in KiCad 10's format." % kicad.major)

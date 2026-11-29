@@ -1,4 +1,4 @@
-// Add to KiCad: the toolbar popup. Reads the part off the page, lets you pick the library and what to store,
+// Add to Stockroom: the toolbar popup. Reads the part off the page, lets you pick the library and what to store,
 // then hands the job to background.js (the popup closes when the model site's tab opens).
 
 const $ = (id) => document.getElementById(id);
@@ -92,9 +92,17 @@ async function loadLibraries() {
   }
   $("helper").textContent = "ready";
   $("helper").className = "pill ok";
-  $("helper").title = "Libraries in " + reply.lib_dir;
-  if (reply.datasheet_dir) {
-    document.querySelector('input[value="datasheet"]').parentElement.title = "Saved to " + reply.datasheet_dir;
+  $("helper").title = "Stockroom: " + reply.lib_dir;
+  const push = $("push");
+  if (reply.sync !== "remote") {
+    push.checked = false;
+    push.disabled = true;
+    push.parentElement.title = "Your Stockroom has no sync repo. Rerun the kicad-setup installer to link it to your own private repo.";
+  }
+  if (reply.sync === "none") {
+    $("commit").checked = false;
+    $("commit").disabled = true;
+    $("commit").parentElement.title = "Your Stockroom isn't a git repo (install git, then rerun the kicad-setup installer).";
   }
   const { prefs = {} } = await chrome.storage.local.get("prefs");
   const sel = $("library");

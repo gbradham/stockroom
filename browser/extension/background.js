@@ -1,4 +1,4 @@
-// Add to KiCad: background worker. The popup closes as soon as a new tab opens, so the job it starts lives
+// Add to Stockroom: background worker. The popup closes as soon as a new tab opens, so the job it starts lives
 // here: download the datasheet, wait for the ECAD zip you download from Ultra Librarian / SnapMagic / SamacSys,
 // then hand both to the local helper (kicad-setup's kpart_host.py) and show the result on the toolbar icon.
 
