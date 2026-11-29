@@ -2,3 +2,4 @@
 # Pinned so every computer gets the same tools; bump these deliberately.
 kikit==1.8.1
 jsonschema>=4.1          # InteractiveHtmlBom's one dependency besides wx (see below)
+easyeda2kicad==1.0.1     # kpart: LCSC / EasyEDA parts to KiCad (no dependencies)

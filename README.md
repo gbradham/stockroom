@@ -38,13 +38,14 @@ Already cloned? Run `install.ps1` (Windows: `powershell -ExecutionPolicy Bypass 
 | **Interactive HTML BOM** | toolbar button in the PCB editor, and the `ibom` command | PyPI, pinned in `requirements-nodeps.txt` |
 | **KiKit** | panelization and "show/hide references" buttons, and the `kikit` command | PyPI, pinned in `requirements.txt` |
 | **`kfab`** | ERC + DRC + every fab file in one command (below) | `tools/kfab.py` |
+| **`kpart`** | any LCSC / EasyEDA part (1M+) into your Personal library: symbol, footprint, 3D model (below) | `tools/kpart.py` + easyeda2kicad |
 | **`trace-calc`** | trace width / current / voltage drop / via count calculator (below) | `tools/trace_calc.py` |
 | **PCBWay template** | File > New Project > New Project from Template > *PCBWay 2-layer* | `templates/pcbway-2layer/` |
 | **Personal library** | a *Personal* symbol and footprint library, plus 3D models, kept in git | `library/` |
 
 Nothing is installed into KiCad's program folder and no admin rights are needed. The Python packages go
 into a private folder (`%LOCALAPPDATA%\kicad-setup` or `~/.local/share/kicad-setup`). Inside KiCad they load
-*after* KiCad's own packages, so they can't break KiCad. The commands go into `%LOCALAPPDATA%\kicad-setup\bin`
+*after* KiCad's own packages, so they can't break KiCad. The commands (`kfab`, `trace-calc`, `kpart`, `kikit`, `ibom`) go into `%LOCALAPPDATA%\kicad-setup\bin`
 (added to your PATH) or `~/.local/bin`.
 
 ## kfab: from project to order in one command
@@ -74,6 +75,33 @@ It exits with 1 if ERC or DRC has errors (the files are still made, so you can l
 the CI check below fail. Needs KiCad 8 or newer.
 
 Add the fields `MPN`, `Manufacturer` (and `LCSC` for JLCPCB) to your symbols and they flow into the BOM.
+
+## kpart: any LCSC part into your library
+
+```bash
+kpart C2040                 # RP2040: symbol, footprint and 3D model
+kpart C2040 C14663 C25804   # several at once
+kpart C2040 --commit        # and commit it, so every computer gets it on the next pull
+kpart C2040 --overwrite     # replace a part you already have
+kpart --list                # what's in the Personal library
+```
+
+The C-number is the "LCSC Part #" on the part's page at lcsc.com or jlcpcb.com/parts. LCSC has symbols,
+footprints and 3D models for over a million parts; `kpart` converts one with
+[easyeda2kicad](https://github.com/uPesy/easyeda2kicad.py) and files it in `library/`:
+
+- the symbol goes in **Personal**, pointing at its footprint, with `LCSC`, `MPN`, `Manufacturer` and
+  `Datasheet` filled in (so `kfab`'s BOM is complete for PCBWay or JLCPCB assembly);
+- the footprint goes in **Personal.pretty**, its 3D model linked as `${KICAD_SETUP_LIB}/3d/<model>.step`, so
+  it shows in the 3D viewer and in `kfab`'s STEP export on every computer;
+- the model files go in `library/3d/`.
+
+Parts you already have are kept unless you pass `--overwrite`, so your own fixes survive.
+These are community-drawn parts: **check pin 1, the pads and the pinout against the datasheet** before you
+order a board with a new one.
+
+For parts LCSC doesn't stock, download the KiCad zip from SnapMagic, Ultra Librarian or Mouser/DigiKey's
+"ECAD model" link and import it with the **Impart** plugin (Plugin and Content Manager), saving into Personal.
 
 ## trace-calc
 
@@ -123,6 +151,7 @@ These aren't automated because they're GUI-only or need extra system tools. All 
 - **PCBWay Plug-In for KiCad**: one-click upload to a PCBWay quote. `kfab` already makes the zip, so this
   only saves a few clicks.
 - **Board2Pdf**: nicer, configurable PDF plots of the board for review.
+- **Impart**: imports the part zips from SnapMagic, Ultra Librarian and Mouser/DigiKey into a library.
 
 Don't also install iBOM or KiKit from the Plugin and Content Manager, or you'll get two of each button (the
 installer warns you if it finds them).
@@ -164,6 +193,7 @@ install.ps1 / install.sh        find (or install) KiCad, then run setup/install.
 setup/install.py                the installer steps
 tools/kfab.py                   ERC + DRC + fab outputs
 tools/trace_calc.py             trace / via calculator
+tools/kpart.py                  LCSC parts into the Personal library
 tools/kicadenv.py               finds KiCad and its folders on each OS
 tools/launch.py                 runs KiKit / iBOM with the private package folder
 templates/pcbway-2layer/        the project template

@@ -3,7 +3,7 @@
     python setup/install.py [--only STEP,...] [--skip STEP,...] [--uninstall] [--dry-run]
 
 Steps (all by default):
-    packages   pip-installs KiKit and Interactive HTML BOM (versions in requirements.txt) into a private
+    packages   pip-installs KiKit, Interactive HTML BOM and easyeda2kicad (for kpart) (versions in requirements.txt) into a private
                folder with KiCad's own Python. Nothing goes into KiCad's install, so no admin rights are
                needed and a KiCad update can't be broken by it.
     plugins    puts the kicad_setup_plugins action-plugin loader in KiCad's scripting/plugins folder, so the
@@ -12,7 +12,7 @@ Steps (all by default):
     libraries  registers library/ (Personal symbols, footprints, 3D models) in KiCad's global library
                tables, through a ${KICAD_SETUP_LIB} path variable. KiCad must be closed for this step,
                and must have been opened once so its tables exist.
-    commands   writes kfab, trace-calc, kikit and ibom launchers into a bin folder (see the end of the run).
+    commands   writes kfab, trace-calc, kpart, kikit and ibom launchers into a bin folder (see the end of the run).
 
 Run it again any time (after a git pull, or after installing a new KiCad): every step is safe to repeat.
 """
@@ -39,6 +39,7 @@ TEMPLATES = os.path.join(REPO, "templates")
 COMMANDS = {                 # name -> (python file in tools/, or "module:function" run through launch.py)
     "kfab": "kfab.py",
     "trace-calc": "trace_calc.py",
+    "kpart": "kpart.py",
     "kikit": "kikit.ui:cli",
     "ibom": "InteractiveHtmlBom.generate_interactive_bom:main",
 }

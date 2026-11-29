@@ -16,7 +16,9 @@ installer again: the variable moves with it.
 `${KICAD_SETUP_LIB}/3d/MyPart.step`, never an absolute path, or the model goes missing on the next computer
 (and in `kfab`'s STEP export, which your mechanical CAD reads).
 
-**Adding parts:** draw them in KiCad's symbol and footprint editors, choosing the Personal library when you
+**Adding parts from LCSC:** `kpart C2040` (any LCSC part number) does all of this for you; add `--commit`.
+
+**Adding parts by hand:** draw them in KiCad's symbol and footprint editors, choosing the Personal library when you
 save, then commit. For parts from a supplier (SnapEDA, Ultra Librarian, Mouser/Digikey's Samacsys), import
 the symbol with File > Import Symbol and copy the `.kicad_mod` into `Personal.pretty/` and the model into
 `3d/`, then fix the model path as above.

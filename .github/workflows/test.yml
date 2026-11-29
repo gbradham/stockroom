@@ -13,7 +13,7 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        python: ["3.9", "3.13"]
+        python: ["3.10", "3.13"]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -33,7 +33,7 @@ jobs:
       - name: install.sh
         run: KICAD_SETUP_NO_KICAD=1 sh install.sh
       - name: plugin loader imports inside KiCad's Python
-        run: python3 -c "import sys, glob; sys.path[:0] = glob.glob('/root/.local/share/kicad/*/scripting/plugins'); import pcbnew, kicad_setup_plugins"
+        run: python3 -c "import sys, glob, os; sys.path[:0] = glob.glob(os.path.expanduser('~/.local/share/kicad/*/scripting/plugins')); import pcbnew, kicad_setup_plugins"
       - name: kfab on the template (PCBWay)
         run: ~/.local/bin/kfab templates/pcbway-2layer -o /tmp/fab
       - name: kfab on the template (JLCPCB)
@@ -47,6 +47,19 @@ jobs:
           head -1 /tmp/fab-jlc/pcbway-2layer_pos.csv | grep -q Designator
       - name: trace-calc
         run: ~/.local/bin/trace-calc 17A --oz 2 --rise 20 --length 60mm --vias
+      - name: kpart imports a real LCSC part (RP2040) into a copy of the library
+        run: |
+          cp -r library /tmp/lib
+          ~/.local/bin/kpart C2040 --library /tmp/lib
+          grep -q '(property "LCSC" "C2040"' /tmp/lib/Personal.kicad_sym
+          grep -q 'KICAD_SETUP_LIB}/3d/' /tmp/lib/Personal.pretty/*.kicad_mod
+          ls /tmp/lib/3d/*.step
+          ~/.local/bin/kpart --list --library /tmp/lib
+      - name: the imported part passes KiCad's own library checks
+        run: |
+          kicad-cli sym upgrade /tmp/lib/Personal.kicad_sym -o /tmp/lib/upgraded.kicad_sym
+          kicad-cli fp upgrade /tmp/lib/Personal.pretty -o /tmp/lib/upgraded.pretty
+          ls /tmp/lib/upgraded.pretty/*.kicad_mod
       - name: uninstall
         run: KICAD_SETUP_NO_KICAD=1 sh install.sh --uninstall
       - uses: actions/upload-artifact@v4
@@ -75,3 +88,10 @@ jobs:
       - name: trace-calc
         shell: pwsh
         run: '& "$env:LOCALAPPDATA\kicad-setup\bin\trace-calc.cmd" 3A'
+      - name: kpart
+        shell: pwsh
+        run: |
+          Copy-Item -Recurse library "$env:RUNNER_TEMP\lib"
+          & "$env:LOCALAPPDATA\kicad-setup\bin\kpart.cmd" C2040 --library "$env:RUNNER_TEMP\lib"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          if (-not (Select-String -Path "$env:RUNNER_TEMP\lib\Personal.kicad_sym" -Pattern '"LCSC" "C2040"' -Quiet)) { throw 'C2040 missing' }
