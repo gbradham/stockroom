@@ -11,3 +11,5 @@ fp-info-cache
 *.kicad_prl
 # end-to-end test leftovers
 node_modules/
+# the demo build (docs/demo/capture.js, compose.py); the finished files are copied to assets/
+docs/demo/out/

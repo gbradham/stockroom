@@ -1,7 +1,7 @@
 """Serves the stand-in DigiKey, Mouser and SnapMagic pages for the extension test, routed by Host header
 (the browser maps those hosts to this server with --host-resolver-rules).
 
-    python server.py PORT ZIP_FILE
+    python server.py PORT ZIP_FILE [PAGES_DIR]     (PAGES_DIR: digikey.html, mouser.html, snapmagic.html)
 """
 import http.server
 import os
@@ -49,4 +49,6 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
 if __name__ == "__main__":
     ZIP = sys.argv[2]
+    if len(sys.argv) > 3:
+        PAGES = sys.argv[3]
     http.server.ThreadingHTTPServer(("127.0.0.1", int(sys.argv[1])), Handler).serve_forever()

@@ -6,3 +6,6 @@
 *.step  binary
 *.stp   binary
 *.wrl   binary
+*.png   binary
+*.gif   binary
+*.mp4   binary

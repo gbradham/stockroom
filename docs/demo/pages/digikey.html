@@ -1,0 +1,45 @@
+<!doctype html>
+<!-- Stand-in product page for the Stockroom demo: the structure the extension reads (JSON-LD, the spec
+     table, a datasheet link, an ECAD-model link), with neutral styling. Not a distributor's page. -->
+<html><head><meta charset="utf-8"><title>RP2040 | Raspberry Pi | Product page (demo)</title>
+<script type="application/ld+json">
+{"@context":"https://schema.org","@type":"Product","name":"RP2040","mpn":"RP2040","sku":"2648-RP2040TR13CT-ND",
+ "brand":{"@type":"Brand","name":"Raspberry Pi"},"description":"Dual-core Arm Cortex-M0+ MCU, 264 kB SRAM, QFN-56"}
+</script>
+<style>
+  body{margin:0;font:15px/1.5 Inter,system-ui,sans-serif;color:#1f2328;background:#f6f7f9}
+  .banner{background:#fff7ed;color:#9a3412;border-bottom:1px solid #fed7aa;padding:8px 32px;font-size:13px}
+  .nav{background:#fff;border-bottom:1px solid #e5e7eb;padding:14px 32px;display:flex;gap:28px;align-items:center}
+  .nav b{font-size:18px;color:#374151;letter-spacing:-.3px} .nav span{color:#6b7280;font-size:14px}
+  .search{flex:1;max-width:460px;background:#f3f4f6;border-radius:8px;padding:8px 14px;color:#9ca3af;font-size:14px}
+  main{max-width:1120px;margin:28px auto;display:grid;grid-template-columns:300px 1fr;gap:36px;padding:0 32px}
+  .img{background:#fff;border:1px solid #e5e7eb;border-radius:12px;height:300px;display:flex;align-items:center;justify-content:center}
+  h1{margin:0 0 4px;font-size:30px;letter-spacing:-.6px} .mfr{color:#4b5563;margin-bottom:18px}
+  table{border-collapse:collapse;width:100%;background:#fff;border:1px solid #e5e7eb;border-radius:12px;overflow:hidden}
+  td{padding:10px 16px;border-bottom:1px solid #f0f1f3;font-size:14px} td:first-child{color:#6b7280;width:240px}
+  a{color:#2563eb;text-decoration:none} .stock{display:inline-block;background:#dcfce7;color:#166534;border-radius:999px;padding:2px 10px;font-size:13px;margin-bottom:16px}
+</style></head>
+<body>
+<div class="banner">Demo page: a stand-in for a DigiKey product page, used to show the Stockroom button.</div>
+<div class="nav"><b>Parts distributor</b><div class="search">Search parts…</div><span>Products</span><span>Manufacturers</span></div>
+<main>
+  <div class="img"><svg width="170" height="170" viewBox="0 0 170 170"><g fill="#9ca3af">
+    <rect x="10" y="40" width="20" height="8" rx="2"/><rect x="10" y="60" width="20" height="8" rx="2"/><rect x="10" y="80" width="20" height="8" rx="2"/><rect x="10" y="100" width="20" height="8" rx="2"/><rect x="10" y="120" width="20" height="8" rx="2"/>
+    <rect x="140" y="40" width="20" height="8" rx="2"/><rect x="140" y="60" width="20" height="8" rx="2"/><rect x="140" y="80" width="20" height="8" rx="2"/><rect x="140" y="100" width="20" height="8" rx="2"/><rect x="140" y="120" width="20" height="8" rx="2"/></g>
+    <rect x="28" y="28" width="114" height="114" rx="10" fill="#1f2937"/><circle cx="46" cy="46" r="6" fill="#4b5563"/>
+    <text x="85" y="92" fill="#d1d5db" font-family="Inter" font-weight="700" font-size="20" text-anchor="middle">RP2040</text></svg></div>
+  <div>
+    <h1 data-testid="mfr-number">RP2040</h1>
+    <div class="mfr">Raspberry Pi · Dual-core Arm Cortex-M0+ MCU, 264 kB SRAM, QFN-56</div>
+    <div class="stock">In stock</div>
+    <table>
+      <tr><td>DigiKey Part Number</td><td>2648-RP2040TR13CT-ND</td></tr>
+      <tr><td>Manufacturer</td><td><a href="#">Raspberry Pi</a></td></tr>
+      <tr><td>Manufacturer Product Number</td><td>RP2040</td></tr>
+      <tr><td>Description</td><td>IC MCU 32BIT EXT MEM 56QFN</td></tr>
+      <tr><td>Datasheet</td><td><a href="http://www.digikey.com/ds/rp2040.pdf" data-testid="datasheet-download">Datasheet</a></td></tr>
+      <tr><td>EDA / CAD Models</td><td><a href="http://www.snapeda.com/parts/RP2040/Raspberry%20Pi/view-part/">SnapMagic</a></td></tr>
+    </table>
+  </div>
+</main>
+</body></html>

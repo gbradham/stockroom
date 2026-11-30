@@ -1,4 +1,19 @@
-# Stockroom
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/logo-dark.png">
+    <img src="assets/logo-light.png" alt="Stockroom" width="600">
+  </picture>
+</p>
+
+<p align="center">
+  <a href="https://github.com/gbradham/stockroom/actions/workflows/test.yml"><img src="https://github.com/gbradham/stockroom/actions/workflows/test.yml/badge.svg" alt="test"></a>
+</p>
+
+<p align="center">
+  <img src="assets/demo.gif" alt="Click the Stockroom button on a part page, pick the library and what to store, download the KiCad zip from the model site, and the symbol, footprint, 3D model and datasheet land in your Stockroom, committed." width="880">
+  <br>
+  <sub><a href="assets/demo.mp4">Watch it as a video (MP4)</a> · The demo runs the real extension and helper on stand-in pages, not DigiKey's or SnapMagic's sites.</sub>
+</p>
 
 Stockroom is a KiCad setup anyone can install with one line. It gives you:
 
@@ -9,8 +24,6 @@ Stockroom is a KiCad setup anyone can install with one line. It gives you:
 
 This repo is the tool. Your parts live in your own Stockroom, and can sync to a repo of your own
 (`stockroom_<your username>`), never this one.
-
-[![test](https://github.com/gbradham/stockroom/actions/workflows/test.yml/badge.svg)](https://github.com/gbradham/stockroom/actions/workflows/test.yml)
 
 ## Install on a new computer
 
@@ -289,3 +302,10 @@ templates/pcbway-2layer/        the project template
 requirements*.txt               pinned KiKit / iBOM versions
 tests/                          unit tests, vendor-zip fixtures, the extension's end-to-end test
 ```
+
+## The demo
+
+`assets/demo.gif` and `assets/demo.mp4` are made from the real extension and helper: `node docs/demo/capture.js`
+drives them through the flow on the stand-in pages in `docs/demo/pages` and screenshots each step, then
+`python3 docs/demo/compose.py` adds the browser frame, cursor and captions and encodes them (needs ffmpeg and
+the Inter font). Copy `docs/demo/out/demo.*` to `assets/` after.
