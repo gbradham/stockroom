@@ -63,6 +63,9 @@ jobs:
           done
           ~/.local/bin/kpart --new-library Power --lib-dir /tmp/lib
           ~/.local/bin/kpart /tmp/zips/samacsys.zip --lib-dir /tmp/lib --library Power --no-datasheet
+          # a zip whose symbol isn't named after the part: it's renamed to the MPN
+          ~/.local/bin/kpart /tmp/zips/ultralibrarian.zip --lib-dir /tmp/lib --library Power --mpn RC0603FR-073K3L --no-datasheet
+          grep -q '(symbol "RC0603FR-073K3L_0_0"' /tmp/lib/Symbols/Power.kicad_sym
           ~/.local/bin/kpart --list --lib-dir /tmp/lib | tee /tmp/list.txt
           grep -q 'Personal:QFN50P700X700X90-57N' /tmp/list.txt
           grep -q 'Power:QFN50P700X700X90-57N' /tmp/list.txt

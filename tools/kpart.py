@@ -162,6 +162,47 @@ def set_property(block, name, value):
     return block[:last_end] + "\n" + (indent.group(1) if indent else "    ") + prop + block[last_end:]
 
 
+def symbol_name_for(mpn):
+    """A part's symbol name: its MPN, minus the characters KiCad symbol names can't hold."""
+    return re.sub(r'[:/\\"]+', "_", mpn.strip())[:96]
+
+
+def rename_symbol(block, old, new):
+    """Rename a symbol block: the symbol, its unit sub-symbols (<name>_<unit>_<style>), and a Value that was
+    just the old name."""
+    block = re.sub(r'^(\(\s*symbol\s+)"%s"' % re.escape(old), lambda m: m.group(1) + q(new), block, count=1)
+    block = re.sub(r'(\(\s*symbol\s+)"%s_(\d+)_(\d+)"' % re.escape(old),
+                   lambda m: m.group(1) + q("%s_%s_%s" % (new, m.group(2), m.group(3))), block)
+    if get_property(block, "Value") == old:
+        block = set_property(block, "Value", new)
+    return block
+
+
+def add_keywords(block, *words):
+    """Make the symbol findable by these words in KiCad's symbol chooser (the ki_keywords field)."""
+    have = (get_property(block, "ki_keywords") or "").split()
+    extra = [w for word in words if word for w in word.split() if w not in have]
+    return set_property(block, "ki_keywords", " ".join(have + extra)) if extra else block
+
+
+def find_by_mpn(lib_text, mpn):
+    """The name of a symbol in the library whose MPN field is `mpn`, or None."""
+    if not mpn:
+        return None
+    for name, s, e in top_level_symbols(lib_text):
+        if get_property(lib_text[s:e], "MPN") == mpn:
+            return name
+    return None
+
+
+def remove_symbol(lib_text, name):
+    """The library text without symbol `name` (and the indentation before it)."""
+    for n, s, e in top_level_symbols(lib_text):
+        if n == name:
+            return re.sub(r"\n[ \t]*$", "", lib_text[:s]) + lib_text[e:]
+    return lib_text
+
+
 def merge_symbol(lib_text, name, block, overwrite):
     """Add (or with overwrite, replace) one symbol block. Returns (text, "added"|"replaced"|"kept")."""
     for n, s, e in top_level_symbols(lib_text):
@@ -571,8 +612,22 @@ def import_part(lib_dir, library=DEFAULT_LIBRARY, zip_path=None, want=PARTS, met
                     up = os.path.join(work, "library.kicad_sym")
                     if cli_upgrade("sym", lib_sym, up):
                         lib_text = read(up)
-                for name, s, e in top_level_symbols(incoming):
+                syms = top_level_symbols(incoming)
+                for name, s, e in syms:
                     block = annotate(incoming[s:e], library, fp_names, meta, ds_field)
+                    if meta.get("mpn") and len(syms) == 1:
+                        # vendor zips name symbols all sorts of ways; name it after the part
+                        new = symbol_name_for(meta["mpn"])
+                        if new != name:
+                            block = rename_symbol(block, name, new)
+                            name = new
+                    # the same part already here under another name (e.g. imported before parts were renamed)
+                    same = find_by_mpn(lib_text, meta.get("mpn"))
+                    if same and same != name:
+                        if not overwrite:
+                            rep["kept"].append("symbol " + same)
+                            continue
+                        lib_text = remove_symbol(lib_text, same)
                     lib_text, what = merge_symbol(lib_text, name, block, overwrite)
                     (rep["symbols"] if what != "kept" else rep["kept"]).append(
                         name if what != "kept" else "symbol " + name)
@@ -618,7 +673,30 @@ def annotate(block, library, fp_names, meta, ds_field):
     for name, value in fields:
         if value:
             block = set_property(block, name, value)
-    return block
+    return add_keywords(block, meta.get("mpn"), meta.get("manufacturer"), meta.get("distributor_pn"))
+
+
+def rename_to_mpn(lib_dir, library=None):
+    """Rename symbols to their MPN field (and add it to their keywords), for parts imported with another
+    name. Skips a symbol whose MPN name is already taken. Returns [(library, old, new)]."""
+    done = []
+    for lib in ([library] if library else libraries(lib_dir)):
+        path = sym_path(lib_dir, lib)
+        text = read(path)
+        names = {n for n, _, _ in top_level_symbols(text)}
+        for name, s, e in reversed(top_level_symbols(text)):
+            block = text[s:e]
+            mpn = get_property(block, "MPN") or ""
+            new = symbol_name_for(mpn) if mpn else name
+            if new != name and new not in names:
+                block = rename_symbol(block, name, new)
+                names.add(new)
+                done.append((lib, name, new))
+            block = add_keywords(block, mpn, get_property(block, "Manufacturer"))
+            text = text[:s] + block + text[e:]
+        if text != read(path):
+            write(path, text)
+    return done
 
 
 # ---------------------------------------------------------------- git
@@ -675,7 +753,7 @@ def main(argv=None):
                                 formatter_class=argparse.RawDescriptionHelpFormatter,
                                 epilog="\n\n".join(__doc__.split("\n\n")[1:]))
     p.add_argument("zip", nargs="?", help="the KiCad zip from Ultra Librarian, SnapMagic or SamacSys")
-    p.add_argument("--library", default=DEFAULT_LIBRARY, help="library to put it in (default: Personal)")
+    p.add_argument("--library", help="library to put it in (default: Personal)")
     p.add_argument("--mpn")
     p.add_argument("--manufacturer")
     p.add_argument("--description")
@@ -691,6 +769,8 @@ def main(argv=None):
     p.add_argument("--new-library", metavar="NAME", help="create (and register in KiCad) a new library")
     p.add_argument("--datasheets", action="store_true", help="download datasheets missing on this computer")
     p.add_argument("--init", action="store_true", help="create the Stockroom's folders and an empty Personal library")
+    p.add_argument("--rename-to-mpn", action="store_true",
+                   help="name existing parts after their MPN, and make the MPN searchable (all libraries, or --library)")
     p.add_argument("--lib-dir", default=lib_dir_default(), help="the Stockroom folder (default: Documents/Stockroom)")
     a = p.parse_args(argv)
     lib_dir = os.path.abspath(a.lib_dir)
@@ -711,6 +791,17 @@ def main(argv=None):
                 for part in parts:
                     print("  %-32s %-24s %s" % (part["name"], part["mpn"], part["footprint"]))
             return 0
+        if a.rename_to_mpn:
+            done = rename_to_mpn(lib_dir, a.library)
+            for lib, old, new in done:
+                print("kpart: %s: %s -> %s" % (lib, old, new))
+            print("kpart: renamed %d part(s); MPNs and manufacturers are now searchable in KiCad" % len(done))
+            if done:
+                print("kpart: schematics that already use a renamed part keep working; to relink one, change its "
+                      "Library Link (Symbol Properties) to the new name")
+            if done and (a.commit or a.push):
+                print("kpart: " + git(lib_dir, ["renamed parts to their MPN"], a.push))
+            return 0
         if a.datasheets:
             got, failed = fetch_missing_datasheets(lib_dir)
             print("kpart: downloaded %d datasheet(s)%s" % (len(got), ": " + ", ".join(got) if got else ""))
@@ -725,7 +816,7 @@ def main(argv=None):
         meta = {"mpn": a.mpn, "manufacturer": a.manufacturer, "description": a.description,
                 "distributor": a.distributor, "distributor_pn": a.distributor_pn,
                 "datasheet_url": ds if is_url else None}
-        rep = import_part(lib_dir, a.library, a.zip, want, meta,
+        rep = import_part(lib_dir, a.library or DEFAULT_LIBRARY, a.zip, want, meta,
                           datasheet_file=None if is_url or not ds else ds, overwrite=a.overwrite)
         for line in describe(rep):
             print("kpart: " + line)

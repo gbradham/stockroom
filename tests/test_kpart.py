@@ -282,3 +282,68 @@ def glob_manifests(root):
     import glob
     return glob.glob(os.path.join(root, ".config", "*", "NativeMessagingHosts", "*.json")) + \
         glob.glob(os.path.join(root, "Library", "Application Support", "*", "*", "NativeMessagingHosts", "*.json"))
+
+
+class Naming(unittest.TestCase):
+    """Vendor zips name symbols oddly (e.g. "1622937-1" for RC0603FR-073K3L); parts are named after their MPN."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.lib = os.path.join(self.tmp, "Stockroom")
+        kpart.init_library(self.lib)
+        kpart._kicad[:] = [None]
+        self.zip = os.path.join(self.tmp, "ul.zip")
+        sym = vendor_zips.SYMBOL.format(gen="UltraLibrarian", name="1622937-1", fp_ref="RESC1608X50N")
+        with zipfile.ZipFile(self.zip, "w") as z:
+            z.writestr("1622937-1.kicad_sym", sym)
+            z.writestr("RESC1608X50N.kicad_mod", vendor_zips.FOOTPRINT.format(gen="UL", fp="RESC1608X50N", model=""))
+        self.meta = {"mpn": "RC0603FR-073K3L", "manufacturer": "YAGEO", "distributor": "DigiKey",
+                     "distributor_pn": "311-3.30KHRCT-ND"}
+
+    def tearDown(self):
+        kpart._kicad[:] = []
+        shutil.rmtree(self.tmp)
+
+    def text(self):
+        with io.open(kpart.sym_path(self.lib, "Personal"), encoding="utf-8") as f:
+            return f.read()
+
+    def test_import_names_the_symbol_after_the_mpn(self):
+        rep = kpart.import_part(self.lib, "Personal", self.zip, meta=self.meta)
+        self.assertEqual(rep["symbols"], ["RC0603FR-073K3L"])
+        text = self.text()
+        self.assertEqual([n for n, _, _ in kpart.top_level_symbols(text)], ["RC0603FR-073K3L"])
+        self.assertIn('(symbol "RC0603FR-073K3L_0_0"', text)
+        self.assertNotIn("1622937-1", text)
+        block = text[text.index('(symbol "RC0603FR-073K3L"'):]
+        self.assertEqual(kpart.get_property(block, "Value"), "RC0603FR-073K3L")
+        self.assertEqual(kpart.get_property(block, "ki_keywords"), "RC0603FR-073K3L YAGEO 311-3.30KHRCT-ND")
+
+    def test_reimport_of_an_old_name_is_kept_or_replaced(self):
+        kpart.import_part(self.lib, "Personal", self.zip, meta={"manufacturer": "YAGEO"})   # no MPN: old name
+        path = kpart.sym_path(self.lib, "Personal")
+        text = self.text()
+        block = text[text.index('(symbol "1622937-1"'):]
+        with io.open(path, "w", encoding="utf-8") as f:
+            f.write(text.replace(block, kpart.set_property(block, "MPN", "RC0603FR-073K3L"), 1))
+        rep = kpart.import_part(self.lib, "Personal", self.zip, meta=self.meta)
+        self.assertIn("symbol 1622937-1", rep["kept"])
+        kpart.import_part(self.lib, "Personal", self.zip, meta=self.meta, overwrite=True)
+        self.assertEqual([n for n, _, _ in kpart.top_level_symbols(self.text())], ["RC0603FR-073K3L"])
+
+    def test_rename_to_mpn(self):
+        kpart.import_part(self.lib, "Personal", self.zip, meta={})
+        path = kpart.sym_path(self.lib, "Personal")
+        text = self.text()
+        s = text.index('(symbol "1622937-1"')
+        e = [end for n, st, end in kpart.top_level_symbols(text) if n == "1622937-1"][0]
+        block = kpart.set_property(kpart.set_property(text[s:e], "MPN", "RC0603FR-073K3L"), "Manufacturer", "YAGEO")
+        with io.open(path, "w", encoding="utf-8") as f:
+            f.write(text[:s] + block + text[e:])
+        self.assertEqual(kpart.rename_to_mpn(self.lib), [("Personal", "1622937-1", "RC0603FR-073K3L")])
+        self.assertIn('(symbol "RC0603FR-073K3L_0_0"', self.text())
+        self.assertIn("RC0603FR-073K3L YAGEO", self.text())
+        self.assertEqual(kpart.rename_to_mpn(self.lib), [])
+
+    def test_unsafe_mpn_characters(self):
+        self.assertEqual(kpart.symbol_name_for(' SC0914(13)/A:B '), "SC0914(13)_A_B")

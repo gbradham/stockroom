@@ -165,6 +165,7 @@ install.step_browser(ctx)
     const personal = path.join(lib, "Symbols", "Personal.kicad_sym");
     await until("import into Personal", () => read(personal).includes('"Personal:QFN50P700X700X90-57N"'));
     assert(read(personal).includes('"358-SC0914(13)"'), "Mouser part number field");
+    assert(read(personal).includes('(symbol "SC0914(13)"'), "the part is named after its MPN");
     assert(!/Datasheets\/SC0914/.test(read(personal)), "no datasheet when unticked");
     console.log("extension e2e: all checks passed");
   } catch (e) {

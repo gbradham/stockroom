@@ -148,6 +148,9 @@ On a DigiKey or Mouser product page, click the **Stockroom** button in Chrome's 
 Already downloaded the zip? Open *Already downloaded the zip?* in the popup and pick it. Tick only
 *Datasheet* to just save the datasheet for a part you already have.
 
+In KiCad, the part is in the library you picked, under its MPN (search the MPN, manufacturer or DigiKey/Mouser
+number). Restart KiCad after creating a new library.
+
 A part already in the library is kept unless you tick *Replace existing*, so your own fixes survive. Check
 pin 1, the pads and the pinout of a new part against its datasheet before ordering a board.
 
@@ -175,7 +178,12 @@ kpart --list                                         # libraries and their parts
 kpart --new-library Power                            # a new library, registered in KiCad
 kpart --datasheets                                   # download datasheets missing on this computer
 kpart --init                                         # create the Stockroom (the installer does this)
+kpart --rename-to-mpn --commit                       # name parts imported before 30 Nov 2026 after their MPN
 ```
+
+Parts are named after their MPN (vendor zips often use their own numbers, like `1622937-1`), and the MPN,
+manufacturer and distributor part number go into the symbol's keywords, so searching any of them in KiCad's
+symbol chooser finds the part.
 
 It reads the KiCad files in a zip from Ultra Librarian, SnapMagic or SamacSys, whatever folder layout they
 use, prefers KiCad 6+ files over KiCad 5 ones, and brings them up to your KiCad's format with `kicad-cli`.
